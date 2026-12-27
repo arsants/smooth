@@ -494,6 +494,14 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
     let mut st = State::new(cfg, os::util::SystemLook { dark, transparency: true, animations: true, h24: true, language: "en", accent: None });
+    st.displays = [(1, 0, 1920, 1080), (2, 1920, 2560, 1440)]
+        .into_iter()
+        .map(|(id, x, w, h)| {
+            let name = format!(r"\\.\DISPLAY{id}");
+            os::util::Monitor { id, key: name.clone(), name, model: String::new(), x, y: 0, w, h, scale: 1.0, primary: id == 1 }
+        })
+        .collect();
+    st.bars = st.displays.len();
     let day = Date::new(2026, 5, 14);
     (st.now, st.day) = (day.at(16 * 60 + 29), day);
     st.user = "Ada Nowak".into();

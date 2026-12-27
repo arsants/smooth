@@ -90,14 +90,19 @@ Each of these can be handed back to Windows in the settings.
 Turn on *Settings → Bar → Floating panels* to open Start, search, quick settings and other panels above the bar without moving its icons.
 If the bar is at the top, panels open below it. Turn the switch off to let the islands expand again.
 
-To show the bar on the main monitor alone, turn off *Settings → Bar → On every screen*. With a bar on every screen, *Open apps* below it chooses
-whether each shows all open apps or only those with a window on that screen.
+Use *Settings → Bar → Islands* to show or hide blocks on all monitors. Use *Settings → Display* to pick a monitor and set its
+bar and island visibility. If you disconnect the only monitor showing the bar, it appears on the main screen so you can still
+reach the settings.
+
+*Settings → Bar → On every screen* switches between all screens and the main monitor alone. Changing it resets which monitors
+show the bar and keeps their island preferences. When multiple screens show the bar, *Open apps* chooses whether each bar
+shows all open apps or only those with a window on that screen.
 
 Turn on *Settings → Bar → Islands → Show desktop* for a button in the corner that works like <kbd>Win</kbd>+<kbd>D</kbd>.
 Click it to show the desktop and click again to bring your windows back. Drag it along the bar to move it.
 
 To keep a notification-area icon on the bar, open quick settings and choose *Pin icons* beside *In the background*.
-You can also use *Settings → Bar → Tray icons*. Pinned icons appear together while their apps are running.
+You can also use *Settings → Bar → Pin icons*. Pinned icons appear together while their apps are running.
 Drag the group to move it. When space runs out, select the count to see the rest in quick settings.
 
 ## Your taskbar always comes back

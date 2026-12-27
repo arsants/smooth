@@ -11,7 +11,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{Agents, Bar, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
@@ -487,13 +487,12 @@ impl App {
 
     /// Start and stop whatever costs something, depending on what is on show.
     fn demand(&mut self) {
-        let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
         let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
         };
-        let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
-        let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
+        let measured = |i| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
+        let stats = widget.is_some_and(measured) || self.shows_island(measured);
         if stats && !self.waiting(Tick::Stats) {
             // Real numbers as soon as possible: the processor's load needs two looks.
             self.after(
@@ -563,8 +562,7 @@ impl App {
                     Some(What::Widget(i)) => Some(*i),
                     _ => None,
                 };
-                let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
-                let disk_bar = bar && self.st.cfg.bar.order.contains(&Island::Disk);
+                let disk_bar = self.shows_island(|i| i == Island::Disk);
                 let ask = StatsAsk {
                     disks: widget == Some(Island::Disk) || disk_bar,
                     disk_activity: widget == Some(Island::Disk) || disk_bar && self.st.cfg.bar.disk == DiskShows::Activity,
@@ -674,7 +672,8 @@ impl App {
             }
             Tick::Limits => {
                 jobs::limits(&self.link, &self.st.cfg.ai);
-                self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
+                let ai = self.screens.iter().any(|s| self.st.cfg.bar.island_visible(&s.m.key, Island::Ai));
+                self.after(Tick::Limits, if ai { 60_000 } else { 600_000 });
             }
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
@@ -1221,24 +1220,28 @@ impl App {
         jobs::wallpaper(&self.link, main, v);
     }
 
-    fn monitors(&self) -> Vec<util::Monitor> {
-        let all = util::monitors();
+    fn shows_island(&self, matches: impl Fn(Island) -> bool) -> bool {
+        self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here && s.bar.iter().any(|(i, _)| matches(*i)))
+    }
+
+    fn bar_displays(&self, all: &[util::Monitor], bar: &Bar) -> Vec<usize> {
         match self.run.screens {
-            0 if self.st.cfg.bar.all_screens => all,
-            0 => all.into_iter().take(1).collect(),
-            bits => all.into_iter().enumerate().filter(|(n, _)| bits >> n & 1 == 1).map(|m| m.1).collect(),
+            0 => bar.visible_displays(all.iter().map(|m| (m.key.as_str(), m.primary))),
+            bits => (0..all.len()).filter(|n| bits.checked_shr(*n as u32).unwrap_or(0) & 1 == 1).collect(),
         }
     }
     fn build(&mut self) -> Result<()> {
         self.screens.clear();
-        for m in self.monitors() {
-            self.screens.push(Overlay::new(&self.gfx, &self.st, &m)?);
+        self.st.displays = util::monitors();
+        for i in self.bar_displays(&self.st.displays, &self.st.cfg.bar) {
+            self.screens.push(Overlay::new(&self.gfx, &self.st, &self.st.displays[i])?);
         }
         for s in &self.screens {
             crate::drop::accept(s.input);
         }
         self.st.monitor = self.screens.first().map_or(0, |s| s.m.id);
         self.st.main = self.st.monitor;
+        self.st.bars = self.screens.len();
         let px = if self.screens.iter().any(|s| s.scale > 1.55) { 96 } else { 64 };
         if crate::icons::SIZE.swap(px, Relaxed) != px {
             self.st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
@@ -1251,11 +1254,16 @@ impl App {
     }
     /// Screens came, went or changed size.
     fn rebuild(&mut self) {
+        let all = util::monitors();
         let same = {
-            let now = self.monitors();
-            now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.m)
+            let now = self.bar_displays(&all, &self.st.cfg.bar);
+            now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(i, s)| all[*i] == s.m)
         };
         if same {
+            if self.st.displays != all {
+                self.st.displays = all;
+                self.dirty |= topic::VIEW;
+            }
             if self.gfx.recover() {
                 for s in &mut self.screens {
                     s.recover_thumbs();
@@ -2124,7 +2132,8 @@ impl App {
             }
             self.after(Tick::Restyle, 25);
         }
-        if was.general.size != now.general.size || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens {
+        let screens_changed = self.bar_displays(&self.st.displays, &was.bar) != self.bar_displays(&self.st.displays, &now.bar);
+        if was.general.size != now.general.size || was.bar.edge != now.bar.edge || screens_changed {
             let open = self.shown.panel.clone();
             self.start_over();
             // Stay in the settings while trying things out.
@@ -2160,7 +2169,7 @@ impl App {
         if was.alerts.agents != now.alerts.agents {
             self.after(Tick::Agents, 0);
         }
-        if was.ai != now.ai {
+        if was.ai != now.ai || screens_changed || self.screens.iter().any(|s| was.bar.island_visible(&s.m.key, Island::Ai) != now.bar.island_visible(&s.m.key, Island::Ai)) {
             self.after(Tick::Limits, 0);
         }
         if now.general.updates && !was.general.updates {
@@ -2176,7 +2185,7 @@ impl App {
         if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {
             crate::search::pins_changed(&mut self.st);
         }
-        if (was.bar.order != now.bar.order || was.bar.disk != now.bar.disk) && now.bar.order.contains(&Island::Disk) {
+        if was.bar.disk != now.bar.disk && self.shows_island(|i| i == Island::Disk) {
             self.later(Tick::Stats, 0);
         }
         if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {

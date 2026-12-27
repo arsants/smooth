@@ -18,14 +18,17 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
-    let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
+    let mut items: Vec<_> =
+        order.iter().copied().filter(|i| st.island_visible(ctx.monitor, *i)).map(|i| Item { kind: i, w: if i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
     // The apps take what the others leave.
-    let n = st.tasks_on(ctx.monitor).len();
+    let has_apps = items.iter().any(|i| i.kind == Island::Apps);
+    let n = if has_apps { st.tasks_on(ctx.monitor).len() } else { 0 };
+    let least = if has_apps { 10.0 + bar::SLOT } else { 0.0 };
     loop {
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
-        let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others);
+        let room = ctx.w - MARGIN * 2.0 - others + if has_apps { 0.0 } else { GAP };
         ctx.apps = fit_apps(n, bar::SLOT, least, room);
         if ctx.apps >= n.min(4) && room >= least {
             break;
@@ -118,6 +121,28 @@ mod tests {
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
     }
+
+    #[test]
+    fn hidden_islands_take_no_room_on_their_screen() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.displays.push(smooth_platform::util::Monitor { id: 2, name: "DISPLAY2".into(), key: "external".into(), model: String::new(), x: 1920, y: 0, w: 1920, h: 1080, scale: 1.0, primary: false });
+        st.cfg.bar.set_island_visible("external", Island::Apps, false);
+        st.cfg.bar.set_island_visible("external", Island::Cpu, false);
+        st.cfg.bar.set_island_enabled(Island::Status, false);
+        let primary = islands(&st, &sh, &mut ctx, None);
+        assert!(primary.iter().any(|(i, _)| *i == Island::Apps));
+        assert!(primary.iter().any(|(i, _)| *i == Island::Cpu));
+        assert!(!primary.iter().any(|(i, _)| *i == Island::Status));
+
+        ctx.monitor = 2;
+        let external = islands(&st, &sh, &mut ctx, None);
+        assert!(!external.iter().any(|(i, _)| matches!(i, Island::Apps | Island::Cpu | Island::Status)));
+        assert!(external.iter().any(|(i, _)| *i == Island::Pill));
+        let span = |row: &[(Island, Rect)]| row.last().unwrap().1.right() - row[0].1.x;
+        assert!(span(&external) < span(&primary));
+    }
+
     #[test]
     fn tray_only_takes_space_for_visible_pins() {
         let sh = shared();

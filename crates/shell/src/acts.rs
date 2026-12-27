@@ -61,6 +61,10 @@ impl App {
                 }
             }
             Act::Close => self.close(true),
+            Act::SelectDisplay(key) => {
+                self.st.selected_display = Some(key);
+                self.dirty |= topic::VIEW;
+            }
 
             Act::App(id) => self.app(&id, at.monitor),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),

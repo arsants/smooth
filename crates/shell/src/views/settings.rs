@@ -22,6 +22,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::General => (g::SETTINGS, tr("General")),
         Page::Look => (g::BRUSH, tr("Appearance")),
         Page::Bar => (g::APPS, tr("Bar")),
+        Page::Displays => (g::WINDOW, tr("Display")),
         Page::Home => (g::HOME, tr("Home panel")),
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Alerts => (g::BELL, tr("Notifications")),
@@ -195,6 +196,36 @@ pub fn island_name(i: Island) -> &'static str {
     }
 }
 
+pub fn display_name(display: &smooth_platform::util::Monitor) -> &str {
+    display.name.trim_start_matches(r"\\.\")
+}
+
+fn display_rows(l: &mut List) {
+    let st = l.ui.st;
+    let Some(display) = st.display() else { return };
+    let bar = &st.cfg.bar;
+    let name = display_name(display);
+    let resolution = format!("{} × {}", display.w, display.h);
+    let detail = if display.model.is_empty() { resolution } else { format!("{} · {resolution}", display.model) };
+    let widest = st.displays.iter().map(|m| l.ui.p.measure(display_name(m), 13.0, 600)).fold(0.0, f32::max);
+    l.select(tr("Display"), &detail, name, widest, Menu::Displays);
+    let visible = bar.visible_displays(st.displays.iter().map(|m| (m.key.as_str(), m.primary)));
+    let on = visible.iter().any(|i| st.displays[*i].id == display.id);
+    if on && visible.len() == 1 {
+        l.note(tr("At least one screen must show the bar."));
+    } else {
+        let (key, primary) = (display.key.clone(), display.primary);
+        l.switch(tr("Show the bar"), "", on, Act::Set(Rc::new(move |c| c.bar.set_display_visible(&key, primary, !on))));
+    }
+
+    l.section(tr("Islands"));
+    for i in Island::ALL.iter().copied().filter(|i| *i != Island::Pill && bar.island_enabled(*i)) {
+        let key = display.key.clone();
+        let on = bar.island_visible(&key, i);
+        l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| c.bar.set_island_visible(&key, i, !on))));
+    }
+}
+
 fn rows(l: &mut List, p: Page) {
     let st = l.ui.st;
     let cfg = &st.cfg;
@@ -240,8 +271,9 @@ fn rows(l: &mut List, p: Page) {
         Page::Bar => {
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
-            l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
-            if cfg.bar.all_screens {
+            l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.set_all_screens(!c.bar.all_screens));
+            l.button(tr("Display"), "", tr("Choose"), Act::Open(What::Settings(Page::Displays)));
+            if st.bars > 1 {
                 l.pick(
                     tr("Open apps"),
                     tr("On the bar of each screen"),
@@ -261,12 +293,12 @@ fn rows(l: &mut List, p: Page) {
             }
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
-            l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
-            for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
-                let on = cfg.bar.order.contains(&i);
-                l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
+            l.button(tr("Pin icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
+            for i in Island::ALL.iter().copied().filter(|i| *i != Island::Pill) {
+                let on = cfg.bar.island_enabled(i);
+                l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| c.bar.set_island_enabled(i, !on))));
             }
-            if cfg.bar.order.contains(&Island::Disk) {
+            if cfg.bar.island_enabled(Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
             l.section(tr("Apps"));
@@ -286,6 +318,7 @@ fn rows(l: &mut List, p: Page) {
                 l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar.hidden_apps.retain(|x| *x != k))));
             }
         }
+        Page::Displays => display_rows(l),
         Page::Home => {
             l.section(tr("What the pill opens"));
             l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
@@ -423,8 +456,8 @@ fn rows(l: &mut List, p: Page) {
             );
             l.pick(tr("Numbers and rings show"), "", picks!(cfg.ai.count, ai.count; tr("What is left") => Count::Left, tr("What is used") => Count::Used));
             l.pick(tr("Which limit"), "", picks!(cfg.ai.number, ai.number; tr("The most used") => Number::Fullest, tr("Session") => Number::Session, tr("Week") => Number::Week));
-            let on = cfg.bar.order.contains(&Island::Ai);
-            l.switch(tr("Show this island"), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != Island::Ai) } else { c.bar.order.push(Island::Ai) })));
+            let on = cfg.bar.island_enabled(Island::Ai);
+            l.switch(tr("Show this island"), "", on, Act::Set(Rc::new(move |c| c.bar.set_island_enabled(Island::Ai, !on))));
             l.section(tr("Notifications"));
             l.toggle(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), cfg.ai.warn, |c| c.ai.warn ^= true);
         }
