@@ -39,6 +39,7 @@ pub enum Tick {
     Minute,
     Second,
     Stats,
+    DeviceBatteries,
     /// Something the pill shows has run out.
     Pill,
     Windows,
@@ -514,6 +515,13 @@ impl App {
         } else if !stats {
             self.cancel(Tick::Stats);
         }
+        let batteries_on_bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here && self.st.island_visible(s.m.id, Island::DeviceBatteries));
+        let batteries = widget == Some(Island::DeviceBatteries) || batteries_on_bar;
+        if batteries && !self.waiting(Tick::DeviceBatteries) {
+            self.after(Tick::DeviceBatteries, 0);
+        } else if !batteries {
+            self.cancel(Tick::DeviceBatteries);
+        }
         // The second hand: a running timer, or a song that is being looked at.
         let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
@@ -579,6 +587,14 @@ impl App {
                     },
                 };
                 let _ = self.to.stats.send(ask);
+            }
+            Tick::DeviceBatteries => {
+                let readings = os::device_battery::read();
+                if self.st.device_batteries != readings {
+                    self.st.device_batteries = readings;
+                    self.dirty |= topic::DEVICE_BATTERIES;
+                }
+                self.after(Tick::DeviceBatteries, 2000);
             }
             Tick::Pill => {
                 let now = Instant::now();

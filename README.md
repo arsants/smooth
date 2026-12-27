@@ -102,6 +102,10 @@ shows all open apps or only those with a window on that screen.
 Turn on *Settings → Bar → Islands → Show desktop* for a button in the corner that works like <kbd>Win</kbd>+<kbd>D</kbd>.
 Click it to show the desktop and click again to bring your windows back. Drag it along the bar to move it.
 
+Turn on *Settings → Bar → Islands → Device batteries* or enable it on a specific monitor in *Settings → Display*. Run the
+`feat/smooth-battery-feed` build of WirelessBattery Windows Style in the same Windows account. Smooth reads the charge
+reported by WirelessBattery. Click the island for the full list and details such as the AirPods case and earbuds.
+
 To keep a notification-area icon on the bar, open quick settings and choose *Pin icons* beside *In the background*.
 You can also use *Settings → Bar → Pin icons*. Pinned icons appear together while their apps are running.
 Drag the group to move it. When space runs out, select the count to see the rest in quick settings.
