@@ -447,8 +447,11 @@ impl App {
 
     fn refresh(&mut self, dirty: u32) {
         let mut failed = false;
+        let mut reserve = false;
         for s in &mut self.screens {
+            let empty = s.bar.is_empty();
             failed |= s.refresh(&self.st, self.motion, &self.shown, dirty).is_err();
+            reserve |= empty != s.bar.is_empty();
         }
         // The graphics device can be taken away at any time: a driver update, a crash, sleep.
         if failed && self.gfx.recover() {
@@ -459,6 +462,9 @@ impl App {
             for s in &mut self.screens {
                 let _ = s.refresh(&self.st, self.motion, &self.shown, topic::ALL);
             }
+        }
+        if reserve {
+            self.reserve();
         }
         let wanted: Vec<String> = self.st.wanted.borrow_mut().drain().collect();
         self.take_off();
@@ -616,7 +622,7 @@ impl App {
                 }
             }
             Tick::Reveal => {
-                if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && !self.covered.contains(&s.m.id) && self.at_edge(s)) {
+                if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && !self.covered.contains(&s.m.id) && self.st.has_islands(s.m.id) && self.at_edge(s)) {
                     self.revealed = Some(s.m.id);
                     self.look_around();
                 }
@@ -1309,7 +1315,7 @@ impl App {
     /// Something other than the keys has changed the volume, and Windows is about to say so.
     fn instead_of_bubble(&mut self) {
         // Whoever leaves the volume keys to Windows wants its bubble, and in a game nothing of ours is in the way.
-        if keys::VOLUME.load(Relaxed) && !self.game {
+        if keys::VOLUME.load(Relaxed) && !self.game && self.screens.iter().any(|s| self.st.island_visible(s.m.id, Island::Pill)) {
             wins::hide_bubble(self.bubble.0);
             self.volume_shown();
         }
@@ -1513,9 +1519,10 @@ impl App {
             let full = self.covered.contains(&id) || self.game && self.covered.is_empty();
             self.screens[n].keep_off(&self.st, full);
             let s = &self.screens[n];
+            let empty = !self.st.has_islands(id);
             let away = full || self.st.cfg.bar.hide == Hide::Always || self.reached.contains(&id);
             // It does not leave from under the pointer, except for something that is full screen.
-            if away && !full && s.side == Side::Here && self.revealed.is_none() && self.near(s) {
+            if !empty && away && !full && s.side == Side::Here && self.revealed.is_none() && self.near(s) {
                 self.revealed = Some(id);
                 self.after(Tick::Look, 400);
             }
@@ -1524,15 +1531,17 @@ impl App {
             let cargo = self.shown.cargo.as_ref().is_some_and(|c| s.concerns(c)) || self.taking.as_ref().is_some_and(|t| s.touches(t.size, t.at));
             let menu = self.shown.menu.as_ref().is_some_and(|p| p.monitor == id);
             // A screenshot preview can float above the pill while the other islands stay hidden.
-            let shot = panel.is_some() && self.panel() == Some(&What::Shot);
+            let pill = self.st.island_visible(id, Island::Pill);
+            let shot = pill && panel.is_some() && self.panel() == Some(&What::Shot);
             // Nor does the pill, while it is pointed at.
             let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
             let side = Side::of(Scene {
+                empty,
                 away,
                 revealed: self.revealed == Some(id),
                 used: panel == Some(false) && !shot || panel.is_none() && menu,
                 middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
-                news: pointed || shot || self.news(full),
+                news: pill && (pointed || shot || self.news(full)),
             });
             if s.side != side {
                 let from = self.along(&self.screens[n]);
@@ -1643,12 +1652,15 @@ impl App {
         };
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
+            let Some(bar) = s.surface(Slot::Bar(island)).or_else(|| s.surface(Slot::Bar(Island::Pill))) else {
+                let y = if self.st.cfg.bar.edge == Edge::Bottom { s.ctx.h - crate::layout::STRIP } else { crate::layout::STRIP };
+                return Some(rect(s.ctx.w / 2.0, y, 0.0, 0.0));
+            };
             if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none() {
-                return s.island(island).or_else(|| s.island(Island::Pill));
+                return Some(bar.rect);
             }
             // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
             let target = if matches!(what, What::Quick(_)) { &What::Quick(Quick::Main) } else { &what };
-            let bar = s.surface(Slot::Bar(island)).or_else(|| s.surface(Slot::Bar(Island::Pill)))?;
             let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
             Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
         });

@@ -219,7 +219,7 @@ fn display_rows(l: &mut List) {
     }
 
     l.section(tr("Islands"));
-    for i in Island::ALL.iter().copied().filter(|i| *i != Island::Pill && bar.island_enabled(*i)) {
+    for i in Island::ALL.iter().copied().filter(|i| bar.island_enabled(*i)) {
         let key = display.key.clone();
         let on = bar.island_visible(&key, i);
         l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| c.bar.set_island_visible(&key, i, !on))));
@@ -294,7 +294,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
             l.button(tr("Pin icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
-            for i in Island::ALL.iter().copied().filter(|i| *i != Island::Pill) {
+            for &i in Island::ALL {
                 let on = cfg.bar.island_enabled(i);
                 l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| c.bar.set_island_enabled(i, !on))));
             }

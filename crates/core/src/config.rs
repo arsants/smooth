@@ -256,9 +256,6 @@ impl Bar {
     }
 
     pub fn set_island_enabled(&mut self, island: Island, enabled: bool) {
-        if island == Island::Pill {
-            return;
-        }
         if enabled {
             self.hidden.remove(&island);
             if !self.order.contains(&island) {
@@ -274,9 +271,6 @@ impl Bar {
     }
 
     pub fn set_island_visible(&mut self, key: &str, island: Island, visible: bool) {
-        if island == Island::Pill {
-            return;
-        }
         let hidden = &mut self.displays.entry(key.into()).or_default().hidden;
         if visible {
             hidden.remove(&island);
@@ -533,11 +527,7 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
-        self.bar.hidden.remove(&Island::Pill);
-        self.bar.displays.retain(|_, display| {
-            display.hidden.remove(&Island::Pill);
-            display.visible.is_some() || !display.hidden.is_empty()
-        });
+        self.bar.displays.retain(|_, display| display.visible.is_some() || !display.hidden.is_empty());
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
@@ -609,17 +599,20 @@ mod tests {
         c.bar.set_island_visible(external, Island::Cpu, false);
         c.bar.set_island_enabled(Island::Status, false);
         c.bar.set_island_visible(external, Island::Pill, false);
-        c.bar.set_island_enabled(Island::Pill, false);
         c.bar.set_all_screens(false);
         let mut c = Config::parse(&toml::to_string_pretty(&c).unwrap());
         assert!(c.bar.island_visible("main", Island::Cpu));
         assert!(!c.bar.island_visible(external, Island::Cpu));
         assert!(!c.bar.island_visible("main", Island::Status));
         assert!(!c.bar.island_visible(external, Island::Status));
-        assert!(c.bar.island_visible(external, Island::Pill));
+        assert!(c.bar.island_visible("main", Island::Pill));
+        assert!(!c.bar.island_visible(external, Island::Pill));
+        c.bar.set_island_enabled(Island::Pill, false);
+        c.bar.set_island_visible(external, Island::Pill, true);
         c.bar.set_island_visible(external, Island::Cpu, true);
         c.bar.set_island_enabled(Island::Status, true);
         c.repair();
+        assert!(!c.bar.island_visible("main", Island::Pill) && !c.bar.island_visible(external, Island::Pill));
         assert!(c.bar.island_visible(external, Island::Cpu) && c.bar.island_visible(external, Island::Status));
         assert_eq!(c.bar.order, order);
         assert!(c.bar.displays.is_empty());

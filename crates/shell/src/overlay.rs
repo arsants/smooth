@@ -80,6 +80,8 @@ pub enum Side {
 /// What decides about that.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Scene {
+    /// There is no island on this screen that the bar could show.
+    pub empty: bool,
     /// The bar is not wanted right now.
     pub away: bool,
     /// The pointer called it back.
@@ -92,6 +94,13 @@ pub struct Scene {
 impl Side {
     pub fn of(s: Scene) -> Side {
         match s {
+            _ if s.empty => {
+                if s.middle || s.used {
+                    Side::Panel
+                } else {
+                    Side::Gone
+                }
+            }
             _ if !s.away || s.revealed || s.used => Side::Here,
             _ if s.news => Side::Pill,
             _ if s.middle => Side::Panel,
@@ -282,7 +291,7 @@ impl Overlay {
 
     /// Keep maximised windows off the bar.
     pub fn reserve(&mut self, st: &State, on: bool) {
-        if !on {
+        if !on || !st.has_islands(self.m.id) {
             self.strip = None;
             self.strip_at = None;
             return;
@@ -594,7 +603,7 @@ impl Overlay {
     fn mask(&mut self, st: &State) {
         let k = self.scale;
         let mut v: Vec<_> = vec![];
-        if self.side != Side::Here && !self.kept_off {
+        if self.side != Side::Here && !self.kept_off && st.has_islands(self.m.id) {
             // A thread at the edge brings the bar back.
             let strip = (2.0 * k).round().max(2.0) as i32;
             let y = if st.cfg.bar.edge == Edge::Bottom { self.m.h - strip } else { 0 };
@@ -1011,5 +1020,14 @@ mod tests {
         assert_eq!(Side::of(Scene { news: true, middle: true, ..away }), Side::Pill);
         assert_eq!(Side::of(Scene { middle: true, ..away }), Side::Panel);
         assert!(Side::Pill.shows(Island::Pill) && !Side::Pill.shows(Island::Apps));
+    }
+
+    #[test]
+    fn a_screen_with_no_islands_still_shows_requested_panels() {
+        let empty = Scene { empty: true, ..Default::default() };
+        assert_eq!(Side::of(empty), Side::Gone);
+        assert_eq!(Side::of(Scene { news: true, revealed: true, ..empty }), Side::Gone);
+        assert_eq!(Side::of(Scene { middle: true, ..empty }), Side::Panel);
+        assert_eq!(Side::of(Scene { used: true, ..empty }), Side::Panel);
     }
 }

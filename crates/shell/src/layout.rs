@@ -18,10 +18,7 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
-    let mut items: Vec<_> =
-        order.iter().copied().filter(|i| st.island_visible(ctx.monitor, *i)).map(|i| Item { kind: i, w: if i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, i).0 } }).collect();
-    // Keep the user's position in the order even when all favourite apps are closed.
-    items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
+    let mut items: Vec<_> = st.bar_islands(ctx.monitor).map(|i| Item { kind: i, w: if i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, i).0 } }).collect();
     // The apps take what the others leave.
     let has_apps = items.iter().any(|i| i.kind == Island::Apps);
     let n = if has_apps { st.tasks_on(ctx.monitor).len() } else { 0 };
@@ -82,7 +79,8 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
 /// Keep the whole row clear, even when a notification makes the pill taller.
 pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
     let gap = if st.cfg.bar.magnify { 16.0 } else { 10.0 };
-    let inset = MARGIN + bar::pill_height(st) + gap;
+    let height = if st.island_visible(ctx.monitor, Island::Pill) { bar::pill_height(st) } else { bar::H };
+    let inset = MARGIN + height + gap;
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
     let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
@@ -129,18 +127,25 @@ mod tests {
         st.displays.push(smooth_platform::util::Monitor { id: 2, name: "DISPLAY2".into(), key: "external".into(), model: String::new(), x: 1920, y: 0, w: 1920, h: 1080, scale: 1.0, primary: false });
         st.cfg.bar.set_island_visible("external", Island::Apps, false);
         st.cfg.bar.set_island_visible("external", Island::Cpu, false);
+        st.cfg.bar.set_island_visible("external", Island::Pill, false);
         st.cfg.bar.set_island_enabled(Island::Status, false);
         let primary = islands(&st, &sh, &mut ctx, None);
         assert!(primary.iter().any(|(i, _)| *i == Island::Apps));
         assert!(primary.iter().any(|(i, _)| *i == Island::Cpu));
+        assert!(primary.iter().any(|(i, _)| *i == Island::Pill));
         assert!(!primary.iter().any(|(i, _)| *i == Island::Status));
 
         ctx.monitor = 2;
         let external = islands(&st, &sh, &mut ctx, None);
-        assert!(!external.iter().any(|(i, _)| matches!(i, Island::Apps | Island::Cpu | Island::Status)));
-        assert!(external.iter().any(|(i, _)| *i == Island::Pill));
+        assert!(!external.iter().any(|(i, _)| matches!(i, Island::Apps | Island::Cpu | Island::Status | Island::Pill)));
         let span = |row: &[(Island, Rect)]| row.last().unwrap().1.right() - row[0].1.x;
         assert!(span(&external) < span(&primary));
+
+        for &i in Island::ALL {
+            st.cfg.bar.set_island_enabled(i, false);
+        }
+        assert!(islands(&st, &sh, &mut ctx, None).is_empty());
+        assert!(!st.has_islands(ctx.monitor));
     }
 
     #[test]

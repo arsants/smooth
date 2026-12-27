@@ -586,6 +586,18 @@ impl State {
         self.displays.iter().find(|m| m.id == monitor).map_or_else(|| self.cfg.bar.island_enabled(island), |m| self.cfg.bar.island_visible(&m.key, island))
     }
 
+    pub fn bar_islands(&self, monitor: isize) -> impl Iterator<Item = Island> + '_ {
+        self.cfg.bar.order.iter().copied().filter(move |&i| self.island_visible(monitor, i) && (i != Island::Tray || self.pinned_tray().next().is_some()))
+    }
+
+    pub fn has_islands(&self, monitor: isize) -> bool {
+        self.bar_islands(monitor).next().is_some()
+    }
+
+    pub fn pinned_tray(&self) -> impl Iterator<Item = usize> + '_ {
+        self.cfg.bar.tray_pins.iter().filter_map(|key| self.tray.iter().position(|t| t.available() && t.pin_key == *key))
+    }
+
     /// Whether the bar of a screen leaves out what is on the others.
     fn own_only(&self, monitor: isize) -> bool {
         let b = &self.cfg.bar;
