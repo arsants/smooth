@@ -141,6 +141,11 @@ mod tests {
         let span = |row: &[(Island, Rect)]| row.last().unwrap().1.right() - row[0].1.x;
         assert!(span(&external) < span(&primary));
 
+        st.cfg.bar.set_island_enabled(Island::Pill, false);
+        st.cfg.bar.set_island_visible("external", Island::Pill, true);
+        assert!(islands(&st, &sh, &mut ctx, None).iter().any(|(i, _)| *i == Island::Pill));
+        assert!(!islands(&st, &sh, &mut screen(1920.0, 1080.0).0, None).iter().any(|(i, _)| *i == Island::Pill));
+
         for &i in Island::ALL {
             st.cfg.bar.set_island_enabled(i, false);
         }

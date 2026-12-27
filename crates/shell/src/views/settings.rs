@@ -219,7 +219,7 @@ fn display_rows(l: &mut List) {
     }
 
     l.section(tr("Islands"));
-    for i in Island::ALL.iter().copied().filter(|i| bar.island_enabled(*i)) {
+    for &i in Island::ALL {
         let key = display.key.clone();
         let on = bar.island_visible(&key, i);
         l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| c.bar.set_island_visible(&key, i, !on))));
@@ -298,7 +298,7 @@ fn rows(l: &mut List, p: Page) {
                 let on = cfg.bar.island_enabled(i);
                 l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| c.bar.set_island_enabled(i, !on))));
             }
-            if cfg.bar.island_enabled(Island::Disk) {
+            if cfg.bar.island_enabled(Island::Disk) || cfg.bar.displays.values().any(|d| d.shown.contains(&Island::Disk)) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
             l.section(tr("Apps"));

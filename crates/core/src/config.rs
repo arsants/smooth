@@ -219,6 +219,8 @@ pub struct DisplayBar {
     pub visible: Option<bool>,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub hidden: BTreeSet<Island>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub shown: BTreeSet<Island>,
 }
 
 impl Bar {
@@ -264,18 +266,34 @@ impl Bar {
         } else {
             self.hidden.insert(island);
         }
+        for display in self.displays.values_mut() {
+            display.hidden.remove(&island);
+            display.shown.remove(&island);
+        }
     }
 
     pub fn island_visible(&self, key: &str, island: Island) -> bool {
-        self.island_enabled(island) && self.displays.get(key).is_none_or(|d| !d.hidden.contains(&island))
+        let Some(display) = self.displays.get(key) else { return self.island_enabled(island) };
+        !display.hidden.contains(&island) && (display.shown.contains(&island) || self.island_enabled(island))
     }
 
     pub fn set_island_visible(&mut self, key: &str, island: Island, visible: bool) {
-        let hidden = &mut self.displays.entry(key.into()).or_default().hidden;
-        if visible {
-            hidden.remove(&island);
-        } else {
-            hidden.insert(island);
+        if visible && !self.order.contains(&island) {
+            self.order.push(island);
+            self.hidden.insert(island);
+        }
+        let enabled = self.island_enabled(island);
+        let display = self.displays.entry(key.into()).or_default();
+        display.shown.remove(&island);
+        display.hidden.remove(&island);
+        match (enabled, visible) {
+            (false, true) => {
+                display.shown.insert(island);
+            }
+            (true, false) => {
+                display.hidden.insert(island);
+            }
+            _ => {}
         }
     }
 
@@ -527,7 +545,16 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
-        self.bar.displays.retain(|_, display| display.visible.is_some() || !display.hidden.is_empty());
+        self.bar.displays.retain(|_, display| {
+            display.shown.retain(|island| !display.hidden.contains(island));
+            display.visible.is_some() || !display.hidden.is_empty() || !display.shown.is_empty()
+        });
+        for &island in Island::ALL {
+            if !self.bar.order.contains(&island) && self.bar.displays.values().any(|d| d.shown.contains(&island)) {
+                self.bar.order.push(island);
+                self.bar.hidden.insert(island);
+            }
+        }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
@@ -608,7 +635,6 @@ mod tests {
         assert!(c.bar.island_visible("main", Island::Pill));
         assert!(!c.bar.island_visible(external, Island::Pill));
         c.bar.set_island_enabled(Island::Pill, false);
-        c.bar.set_island_visible(external, Island::Pill, true);
         c.bar.set_island_visible(external, Island::Cpu, true);
         c.bar.set_island_enabled(Island::Status, true);
         c.repair();
@@ -616,6 +642,27 @@ mod tests {
         assert!(c.bar.island_visible(external, Island::Cpu) && c.bar.island_visible(external, Island::Status));
         assert_eq!(c.bar.order, order);
         assert!(c.bar.displays.is_empty());
+    }
+
+    #[test]
+    fn a_block_can_be_enabled_on_just_one_display() {
+        let mut c = Config::default();
+        c.bar.set_island_enabled(Island::Pill, false);
+        c.bar.set_island_visible("external", Island::Pill, true);
+        c.bar.set_island_visible("external", Island::ShowDesktop, true);
+        let mut c = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        for i in [Island::Pill, Island::ShowDesktop] {
+            assert!(!c.bar.island_visible("main", i));
+            assert!(c.bar.island_visible("external", i));
+        }
+        assert_eq!(c.bar.order.last(), Some(&Island::ShowDesktop));
+
+        c.bar.set_island_enabled(Island::Pill, true);
+        assert!(c.bar.island_visible("main", Island::Pill));
+        assert!(c.bar.island_visible("external", Island::Pill));
+        c.bar.set_island_enabled(Island::Pill, false);
+        assert!(!c.bar.island_visible("external", Island::Pill));
+        assert!(c.bar.island_visible("external", Island::ShowDesktop));
     }
 
     #[test]
