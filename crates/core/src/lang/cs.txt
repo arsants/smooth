@@ -313,6 +313,11 @@ The bar leaves while a window reaches it. The pill still comes out for notificat
 The pill still comes out for notifications, codes and the volume. = Pilulka se dál vysouvá pro oznámení, kódy a hlasitost.
 Islands = Ostrůvky
 Drag islands along the bar to arrange them. = Přetahováním ostrůvků po liště je uspořádáte.
+Inherit = Převzít
+Left = Vlevo
+Center = Uprostřed
+Right = Vpravo
+Center the Apps island = Vystředit ostrov aplikací
 Magnify icons = Zvětšovat ikony při najetí
 Middle-click to close an app = Zavřít aplikaci prostředním tlačítkem
 Closes all its windows instead of opening a new one = Zavře všechna její okna místo otevření nového
