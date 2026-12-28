@@ -7,6 +7,7 @@ use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
 use smooth_core::date::{countdown, minutes, Date};
+use smooth_core::device_battery::{Kind as DeviceKind, Reading};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
 use smooth_core::{rect, Rect};
@@ -78,6 +79,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         // Without words on it, it says them when pointed at.
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
+            Island::DeviceBatteries if !s.detail.is_empty() => Some(s.detail.clone()),
             Island::ShowDesktop => Some(s.label.clone()),
             _ => None,
         };
@@ -96,6 +98,7 @@ fn detail(st: &State, i: Island) -> String {
             DiskShows::Activity => format!("{}: {}", d.letter, tr("{} active").replace("{}", &percent(d.busy))),
         }),
         Island::Network => format!("{} {}, {} {}", tr("Download"), speed(s.down), tr("Upload"), speed(s.up)),
+        Island::DeviceBatteries => st.device_batteries.as_deref().unwrap_or_default().iter().map(|d| format!("{} {}", d.name, device_battery_label(d))).collect::<Vec<_>>().join(" · "),
         Island::Ai => {
             let all: Vec<_> = on_bar(st).map(|(p, w)| format!("{} {}", p.name, percent(st.cfg.ai.shown(w.used / 100.0)))).collect();
             let what = if st.cfg.ai.count == Count::Left && !all.is_empty() { format!("{} ", tr("Left:")) } else { String::new() };
@@ -135,6 +138,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Cpu => w("Processor"),
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
+        Island::DeviceBatteries => w("Device batteries"),
         Island::Ai => w("AI limits"),
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
@@ -235,12 +239,64 @@ pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
     }
 }
 
-fn pinned_tray(st: &State) -> impl Iterator<Item = usize> + '_ {
-    st.cfg.bar.tray_pins.iter().filter_map(|key| st.tray.iter().position(|t| t.available() && t.pin_key == *key))
+pub fn device_battery_icon(d: &Reading) -> char {
+    match d.kind {
+        DeviceKind::Headset => g::HEADPHONES,
+        DeviceKind::Mouse => g::MOUSE,
+        DeviceKind::Keyboard => g::KEYBOARD,
+        DeviceKind::Gamepad => g::GAMEPAD,
+        DeviceKind::Other => g::BATTERY[d.percent.map_or(0, |p| (p as usize + 5) / 10)],
+    }
+}
+
+pub fn device_battery_label(d: &Reading) -> String {
+    if !d.level.is_empty() {
+        return d.level.clone();
+    }
+    d.percent.map_or_else(|| "—".into(), smooth_core::i18n::percent)
+}
+
+pub fn device_battery_color(c: &Palette, d: &Reading) -> Color {
+    if d.charging {
+        c.good
+    } else if d.asleep || (d.percent.is_none() && d.level.is_empty()) {
+        c.dim
+    } else if d.percent.is_some_and(|p| p <= 15) {
+        c.bad
+    } else {
+        c.text
+    }
+}
+
+fn device_batteries(f: &mut Flow, st: &State) {
+    let c = f.c;
+    let devices = st.device_batteries.as_deref().unwrap_or_default();
+    if devices.is_empty() {
+        return f.add(H, |ui, r| ui.p.icon(g::BATTERY[0], r, 18.0, c.dim));
+    }
+    const SHOWN: usize = 3;
+    f.gap(12.0);
+    for (n, d) in devices.iter().take(SHOWN).enumerate() {
+        if n > 0 {
+            f.gap(10.0);
+        }
+        let col = device_battery_color(&c, d);
+        f.icon(device_battery_icon(d), 16.0, col);
+        f.gap(4.0);
+        f.sized(&device_battery_label(d), "100%", 12.5, 600, col);
+        if d.charging {
+            f.icon(g::BOLT, 12.0, col);
+        }
+    }
+    if devices.len() > SHOWN {
+        f.gap(8.0);
+        f.text(&format!("+{}", devices.len() - SHOWN), 12.0, 400, c.dim);
+    }
+    f.gap(12.0);
 }
 
 fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
-    let pins: Vec<_> = pinned_tray(st).collect();
+    let pins: Vec<_> = st.pinned_tray().collect();
     if pins.is_empty() {
         return;
     }
@@ -267,6 +323,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Pill => return pill(f, st),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
+        Island::DeviceBatteries => return device_batteries(f, st),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(6.0);

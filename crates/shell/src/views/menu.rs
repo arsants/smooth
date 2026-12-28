@@ -113,6 +113,16 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend(smooth_core::i18n::locales().iter().map(|l| line(l.code, l.name())));
             v
         }
+        Menu::Displays => st
+            .displays
+            .iter()
+            .map(|m| {
+                let selected = st.display().is_some_and(|display| display.id == m.id);
+                let name = super::settings::display_name(m);
+                let label = if m.model.is_empty() { name.to_owned() } else { format!("{name} · {}", m.model) };
+                i(if selected { g::CHECK } else { NONE }, &label, Act::SelectDisplay(m.key.clone()))
+            })
+            .collect(),
         Menu::Power => vec![
             i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
             i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep)),

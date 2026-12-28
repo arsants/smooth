@@ -194,6 +194,27 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Quick(Quick::Wifi)
         }
         "bluetooth" => What::Quick(Quick::Bluetooth),
+        "device-batteries" | "device-batteries-bar" => {
+            use smooth_core::device_battery::{Kind, Reading};
+            st.device_batteries = Some(vec![
+                Reading {
+                    name: "AirPods Pro".into(),
+                    kind: Kind::Headset,
+                    percent: Some(60),
+                    via: "Bluetooth".into(),
+                    charging: true,
+                    details: "L 60% charging, R 70% charging, Case 80% charging, both in case (open)".into(),
+                    ..Reading::default()
+                },
+                Reading { name: "WLMouse BEAST X".into(), kind: Kind::Mouse, percent: Some(14), via: "2.4 GHz receiver".into(), ..Reading::default() },
+                Reading { name: "WOBKEY Rainy 75".into(), kind: Kind::Keyboard, percent: Some(91), charging: true, via: "USB cable".into(), ..Reading::default() },
+            ]);
+            if name == "device-batteries-bar" {
+                What::Island(Island::DeviceBatteries)
+            } else {
+                What::Widget(Island::DeviceBatteries)
+            }
+        }
         "mixer" | "mixer-empty" => {
             st.mixer = true;
             if name == "mixer-empty" {
@@ -494,6 +515,14 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
     let mut st = State::new(cfg, os::util::SystemLook { dark, transparency: true, animations: true, h24: true, language: "en", accent: None });
+    st.displays = [(1, 0, 1920, 1080), (2, 1920, 2560, 1440)]
+        .into_iter()
+        .map(|(id, x, w, h)| {
+            let name = format!(r"\\.\DISPLAY{id}");
+            os::util::Monitor { id, key: name.clone(), name, model: String::new(), x, y: 0, w, h, scale: 1.0, primary: id == 1 }
+        })
+        .collect();
+    st.bars = st.displays.len();
     let day = Date::new(2026, 5, 14);
     (st.now, st.day) = (day.at(16 * 60 + 29), day);
     st.user = "Ada Nowak".into();
