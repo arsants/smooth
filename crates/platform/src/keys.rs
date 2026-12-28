@@ -338,6 +338,11 @@ pub fn busy() -> bool {
     [VK_LWIN, VK_RWIN, VK_SHIFT, VK_CONTROL, VK_MENU, VK_RETURN, VK_V].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
 }
 
+// Test injection before Windows sees Win in game mode. The probe disrupts Win+Space on the desktop.
+fn win_probe_failed(win_only: bool, key: VIRTUAL_KEY, down: bool, probe: impl FnOnce() -> bool) -> bool {
+    win_only && down && matches!(key, VK_LWIN | VK_RWIN) && !probe()
+}
+
 unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         if code == HC_ACTION as i32 {
@@ -345,24 +350,24 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             if k.dwExtraInfo != OURS {
                 let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
                 let injected = k.flags.contains(LLKHF_INJECTED);
+                let win_only = WIN_ONLY.load(Relaxed);
+                let key = VIRTUAL_KEY(k.vkCode as u16);
                 let on = On {
-                    win_only: WIN_ONLY.load(Relaxed),
+                    win_only,
                     win: WIN.load(Relaxed),
                     alt_tab: ALT_TAB.load(Relaxed),
                     volume: VOLUME.load(Relaxed),
                     clips: CLIPS.load(Relaxed),
                     notes: NOTES.load(Relaxed),
                     switching: SWITCHING.load(Relaxed),
-                    // Tried out before it matters: once Windows has seen Win it is too late.
-                    deaf: down && matches!(VIRTUAL_KEY(k.vkCode as u16), VK_LWIN | VK_RWIN) && !mask_key(),
+                    deaf: win_probe_failed(win_only, key, down, mask_key),
                 };
                 let v = STATE.with_borrow_mut(|(m, post)| {
                     let held = |v: VIRTUAL_KEY| GetAsyncKeyState(v.0 as i32) < 0;
-                    let v = VIRTUAL_KEY(k.vkCode as u16);
-                    if v == VK_SNAPSHOT || down && v == VK_S && held(VK_SHIFT) && (held(VK_LWIN) || held(VK_RWIN)) {
+                    if key == VK_SNAPSHOT || down && key == VK_S && held(VK_SHIFT) && (held(VK_LWIN) || held(VK_RWIN)) {
                         SNIP.store(GetTickCount64(), Relaxed);
                     }
-                    m.agree(k.vkCode as u16, Held { win: held(VK_LWIN) || held(VK_RWIN), alt: held(VK_MENU), shift: held(VK_SHIFT), ctrl: held(VK_CONTROL) }, k.time);
+                    m.agree(key.0, Held { win: held(VK_LWIN) || held(VK_RWIN), alt: held(VK_MENU), shift: held(VK_SHIFT), ctrl: held(VK_CONTROL) }, k.time);
                     if on.switching && !m.alt && !held(VK_MENU) {
                         // Alt was released where we could not see it.
                         SWITCHING.store(false, Relaxed);
@@ -370,7 +375,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                             p(Key::SwitchDone);
                         }
                     }
-                    let v = m.step(k.vkCode as u16, down, &on, k.time, injected);
+                    let v = m.step(key.0, down, &on, k.time, injected);
                     if v.key == Some(Key::Native(VK_S.0, true)) {
                         SNIP.store(GetTickCount64(), Relaxed);
                     }
@@ -456,6 +461,25 @@ mod tests {
         for keys in [&[(LWIN, true), (0x45, true), (0x45, false), (LWIN, false)][..], &[(LWIN, true), (VK_LSHIFT.0, true), (0x53, true), (0x53, false), (VK_LSHIFT.0, false), (LWIN, false)]] {
             assert!(run(&mut Machine::default(), &ALL, keys).iter().all(|v| *v == Verdict::default()));
         }
+    }
+    #[test]
+    fn win_space_and_the_first_letter_pass_without_a_probe() {
+        for win in [VK_LWIN, VK_RWIN] {
+            let mut m = Machine::default();
+            for (key, down) in [(win, true), (VK_SPACE, true), (VK_SPACE, false), (win, false), (VK_A, true), (VK_A, false)] {
+                let deaf = win_probe_failed(ALL.win_only, key, down, || panic!("a desktop shortcut should not inject a probe"));
+                assert_eq!(m.step(key.0, down, &On { deaf, ..ALL }, 0, false), Verdict::default());
+            }
+        }
+    }
+    #[test]
+    fn games_probe_only_when_win_goes_down() {
+        for win in [VK_LWIN, VK_RWIN] {
+            assert!(win_probe_failed(true, win, true, || false));
+            assert!(!win_probe_failed(true, win, true, || true));
+            assert!(!win_probe_failed(true, win, false, || panic!("probed a release")));
+        }
+        assert!(!win_probe_failed(true, VK_SPACE, true, || panic!("probed Space")));
     }
     #[test]
     fn game_mode_keeps_win_combinations_native() {

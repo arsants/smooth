@@ -194,6 +194,27 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Quick(Quick::Wifi)
         }
         "bluetooth" => What::Quick(Quick::Bluetooth),
+        "device-batteries" | "device-batteries-bar" => {
+            use smooth_core::device_battery::{Kind, Reading};
+            st.device_batteries = Some(vec![
+                Reading {
+                    name: "AirPods Pro".into(),
+                    kind: Kind::Headset,
+                    percent: Some(60),
+                    via: "Bluetooth".into(),
+                    charging: true,
+                    details: "L 60% charging, R 70% charging, Case 80% charging, both in case (open)".into(),
+                    ..Reading::default()
+                },
+                Reading { name: "WLMouse BEAST X".into(), kind: Kind::Mouse, percent: Some(14), via: "2.4 GHz receiver".into(), ..Reading::default() },
+                Reading { name: "WOBKEY Rainy 75".into(), kind: Kind::Keyboard, percent: Some(91), charging: true, via: "USB cable".into(), ..Reading::default() },
+            ]);
+            if name == "device-batteries-bar" {
+                What::Island(Island::DeviceBatteries)
+            } else {
+                What::Widget(Island::DeviceBatteries)
+            }
+        }
         "mixer" | "mixer-empty" => {
             st.mixer = true;
             if name == "mixer-empty" {
