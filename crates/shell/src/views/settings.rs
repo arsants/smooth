@@ -129,10 +129,16 @@ impl List<'_, '_, '_> {
         self.choose(title, sub, &items.iter().map(|(l, on, f)| (l.to_string(), *on, Act::Set(f.clone()))).collect::<Vec<_>>());
     }
     fn choose(&mut self, title: &str, sub: &str, items: &[(String, bool, Act)]) {
-        let w = items.iter().map(|i| self.ui.p.measure(&i.0, 12.5, 600)).fold(0.0, f32::max) + 26.0;
-        let w = (w * items.len() as f32).min((self.a.w - 2.0 * ROW_PAD) * 0.62);
+        let w = self.segments_width(items);
         let Some(q) = self.row(title, sub, w) else { return };
         let r = rect(q.right() - w, q.cy() - 17.0, w, 34.0);
+        self.segments(r, title, items);
+    }
+    fn segments_width(&self, items: &[(String, bool, Act)]) -> f32 {
+        let w = items.iter().map(|i| self.ui.p.measure(&i.0, 12.5, 600)).fold(0.0, f32::max) + 26.0;
+        (w * items.len() as f32).min((self.a.w - 2.0 * ROW_PAD) * 0.62)
+    }
+    fn segments(&mut self, r: Rect, title: &str, items: &[(String, bool, Act)]) {
         let from = self.ui.out.spots.len();
         self.ui.segments(r, items);
         // Whoever cannot see the row hears which one it is.
@@ -201,6 +207,56 @@ pub fn display_name(display: &smooth_platform::util::Monitor) -> &str {
     display.name.trim_start_matches(r"\\.\")
 }
 
+fn island_rows(l: &mut List, display: Option<&str>) {
+    use IslandPlacement::*;
+    let b = &l.ui.st.cfg.bar;
+    let overrides = display.and_then(|key| b.displays.get(key));
+    for &i in Island::ALL {
+        let title = island_name(i);
+        let on = display.map_or_else(|| b.island_enabled(i), |key| b.island_visible(key, i));
+        let key = display.map(str::to_owned);
+        let toggle = Act::Set(Rc::new(move |c| match &key {
+            Some(key) => c.bar.set_island_visible(key, i, !on),
+            None => c.bar.set_island_enabled(i, !on),
+        }));
+        if i == Island::Apps {
+            l.switch(title, "", on, toggle);
+            let title = tr("Center the Apps island");
+            if let Some(key) = display {
+                let current = overrides.and_then(|d| d.center_apps);
+                let choices = [(None, tr("Inherit")), (Some(false), tr("Off")), (Some(true), tr("On"))].map(|(v, label)| {
+                    let key = key.to_owned();
+                    let change: Change = Rc::new(move |c| c.bar.displays.entry(key.clone()).or_default().center_apps = v);
+                    (label, current == v, change)
+                });
+                l.pick(title, "", &choices);
+            } else {
+                l.toggle(title, "", b.center_apps, |c| c.bar.center_apps ^= true);
+            }
+            continue;
+        }
+
+        let explicit = if display.is_some() { overrides.and_then(|d| d.placements.get(&i)) } else { b.placements.get(&i) }.copied();
+        let auto = display.is_some() || i == Island::ShowDesktop;
+        let items: Vec<_> = [(None, if display.is_some() { tr("Inherit") } else { tr("Auto") }), (Some(Left), tr("Left")), (Some(Center), tr("Center")), (Some(Right), tr("Right"))]
+            .into_iter()
+            .filter(|(p, _)| p.is_some() || auto)
+            .map(|(p, label)| {
+                let key = display.map(str::to_owned);
+                let selected = p == if auto { explicit } else { Some(explicit.unwrap_or_default()) };
+                let p = if !auto && p == Some(Center) { None } else { p };
+                let change: Change = Rc::new(move |c| c.bar.set_placement(key.as_deref(), i, p));
+                (label.into(), selected, Act::Set(change))
+            })
+            .collect();
+        let w = l.segments_width(&items);
+        let Some(mut r) = l.card(title, "", w + 62.0) else { continue };
+        let switch = r.cut_right(62.0);
+        l.segments(r.cut_right(w + 12.0).center(w, 34.0), title, &items);
+        l.ui.toggle(switch, ROW_PAD, ROW_RADIUS, on, title, toggle);
+    }
+}
+
 fn display_rows(l: &mut List) {
     let st = l.ui.st;
     let Some(display) = st.display() else { return };
@@ -220,11 +276,7 @@ fn display_rows(l: &mut List) {
     }
 
     l.section(tr("Islands"));
-    for &i in Island::ALL {
-        let key = display.key.clone();
-        let on = bar.island_visible(&key, i);
-        l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| c.bar.set_island_visible(&key, i, !on))));
-    }
+    island_rows(l, Some(&display.key));
 }
 
 fn rows(l: &mut List, p: Page) {
@@ -295,10 +347,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
             l.button(tr("Pin icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
-            for &i in Island::ALL {
-                let on = cfg.bar.island_enabled(i);
-                l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| c.bar.set_island_enabled(i, !on))));
-            }
+            island_rows(l, None);
             if cfg.bar.island_enabled(Island::Disk) || cfg.bar.displays.values().any(|d| d.shown.contains(&Island::Disk)) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
