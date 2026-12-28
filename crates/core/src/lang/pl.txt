@@ -270,6 +270,7 @@ Keep space for the bar = Zostaw miejsce na pasek
 Maximised windows end above it = Zmaksymalizowane okna kończą się nad nim
 Step aside for games = Ustępuj miejsca grom
 Hides the bar in full-screen games. Win and Alt+Tab follow your shortcut settings = Ukrywa pasek w grach pełnoekranowych. Win i Alt+Tab działają zgodnie z ustawieniami skrótów
+Step aside only on the game's screen = Ukrywaj pasek tylko na ekranie z grą
 Glass = Szkło
 Theme = Motyw
 Like Windows = Jak w Windows

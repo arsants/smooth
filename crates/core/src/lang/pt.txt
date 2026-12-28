@@ -274,6 +274,7 @@ Keep space for the bar = Reservar espaço para a barra
 Maximised windows end above it = As janelas maximizadas terminam acima dela
 Step aside for games = Dar lugar aos jogos
 Hides the bar in full-screen games. Win and Alt+Tab follow your shortcut settings = Oculta a barra em jogos em tela cheia. Win e Alt+Tab seguem suas configurações de atalhos
+Step aside only on the game's screen = Ocultar a barra apenas na tela do jogo
 Glass = Vidro
 Theme = Tema
 Like Windows = Como o Windows
