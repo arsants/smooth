@@ -308,6 +308,7 @@ Floating panels = 浮動面板
 Open panels without moving the icons on the bar = 開啟面板時不移動工具列上的圖示
 Hide by itself = 自動隱藏
 Touch the screen edge to bring it back = 將指標移到螢幕邊緣即可再次顯示
+Use the bar setting = 使用工具列設定
 Never = 永不
 When in the way = 擋住視窗時
 Always = 一律

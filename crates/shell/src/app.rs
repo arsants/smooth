@@ -1376,7 +1376,7 @@ impl App {
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
-        wins::FOLLOW.store(self.screens.iter().any(|s| c.bar.display_hide(&s.m.key) == Hide::Covered), Relaxed);
+        wins::follow_moves(self.screens.iter().any(|s| c.bar.display_hide(&s.m.key) == Hide::Covered));
         let on = c.bar.reserve_space && c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on && c.bar.display_hide(&s.m.key) == Hide::Never);
@@ -2171,7 +2171,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide)
+            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space)
         };
         let hide_changed = self.screens.iter().any(|s| was.bar.display_hide(&s.m.key) != now.bar.display_hide(&s.m.key));
         let takeover = g(&was) != g(&now);

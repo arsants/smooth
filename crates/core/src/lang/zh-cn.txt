@@ -308,6 +308,7 @@ Floating panels = 浮动面板
 Open panels without moving the icons on the bar = 打开面板时保持栏上图标的位置
 Hide by itself = 自动隐藏
 Touch the screen edge to bring it back = 将指针移到屏幕边缘即可显示
+Use the bar setting = 使用任务栏设置
 Never = 从不
 When in the way = 窗口靠近时
 Always = 始终

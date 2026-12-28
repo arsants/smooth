@@ -306,6 +306,7 @@ Floating panels = Plovoucí panely
 Open panels without moving the icons on the bar = Otevírat panely bez posouvání ikon na liště
 Hide by itself = Skrývat automaticky
 Touch the screen edge to bring it back = Dotkněte se okraje obrazovky, aby se vrátila
+Use the bar setting = Podle nastavení lišty
 Never = Nikdy
 When in the way = Když překáží
 Always = Vždy

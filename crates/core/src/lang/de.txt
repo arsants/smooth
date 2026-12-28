@@ -306,6 +306,7 @@ Floating panels = Schwebende Bereiche
 Open panels without moving the icons on the bar = Bereiche öffnen, ohne die Symbole in der Leiste zu verschieben
 Hide by itself = Automatisch ausblenden
 Touch the screen edge to bring it back = Bildschirmrand berühren, um sie einzublenden
+Use the bar setting = Einstellung der Leiste verwenden
 Never = Nie
 When in the way = Wenn im Weg
 Always = Immer
