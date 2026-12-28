@@ -9,6 +9,7 @@ pub mod clipboard;
 pub mod device_battery;
 pub mod files;
 pub mod image;
+pub mod input_layout;
 pub mod keys;
 pub mod media;
 pub mod net;

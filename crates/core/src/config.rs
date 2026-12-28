@@ -160,6 +160,7 @@ pub struct General {
     /// Win+V opens our list of copied things.
     pub clips_key: bool,
     pub clock: Clock,
+    pub input_layout: bool,
     pub week_starts_monday: bool,
     pub welcomed: bool,
     /// Ask GitHub for new versions.
@@ -410,6 +411,7 @@ impl Default for General {
             media_keys: true,
             clips_key: true,
             clock: Clock::Auto,
+            input_layout: false,
             week_starts_monday: true,
             welcomed: false,
             updates: true,
@@ -712,6 +714,13 @@ mod tests {
             assert_eq!(c.general.language, lang);
         }
         assert_eq!(Config::parse("[general]\nlanguage = \"unknown\"\n").general.language, "auto");
+    }
+    #[test]
+    fn input_layout_indicator_is_opt_in() {
+        assert!(!Config::parse("[general]\nclock = \"h24\"").general.input_layout);
+        let cfg = Config::parse("[general]\ninput_layout = true");
+        assert!(cfg.general.input_layout);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&cfg).unwrap()), cfg);
     }
     #[test]
     fn one_bad_value_costs_one_value() {

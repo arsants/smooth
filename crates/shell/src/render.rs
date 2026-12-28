@@ -88,6 +88,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "input-layout-bar" => {
+            st.cfg.general.input_layout = true;
+            st.input_layout = Some(os::input_layout::Label { code: "RU".into(), name: "Русский".into() });
+            return Some(vec![]);
+        }
         "home" => What::Home,
         "month" => {
             st.month = true;
