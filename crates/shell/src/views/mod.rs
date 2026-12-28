@@ -43,6 +43,7 @@ pub mod topic {
     pub const UPDATE: u32 = 1 << 23;
     pub const PLAYERS: u32 = 1 << 24;
     pub const DEVICE_BATTERIES: u32 = 1 << 25;
+    pub const INPUT_LAYOUT: u32 = 1 << 26;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -75,7 +76,7 @@ pub fn topics(w: &What) -> u32 {
     use topic::*;
     match w {
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
-        What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
+        What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY | INPUT_LAYOUT,
         What::Island(I::Tray) => TRAY | ICONS,
         What::Island(I::ShowDesktop) => 0,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,

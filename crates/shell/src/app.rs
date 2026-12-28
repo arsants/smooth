@@ -40,6 +40,7 @@ pub enum Tick {
     Second,
     Stats,
     DeviceBatteries,
+    InputLayout,
     /// Something the pill shows has run out.
     Pill,
     Windows,
@@ -165,6 +166,7 @@ pub struct App {
     pub shown: Shown,
     pub dirty: u32,
     timers: Vec<(Tick, Instant)>,
+    input_language: Option<os::input_layout::Language>,
     pub unsaved: Unsaved,
     lister: wins::Lister,
     walls: HashMap<isize, Rc<Bitmap>>,
@@ -288,6 +290,7 @@ impl App {
             shown: Shown::default(),
             dirty: topic::ALL,
             timers: vec![],
+            input_language: None,
             unsaved: Unsaved::default(),
             lister: wins::Lister::default(),
             walls: HashMap::new(),
@@ -522,6 +525,13 @@ impl App {
         } else if !batteries {
             self.cancel(Tick::DeviceBatteries);
         }
+        if self.shows_input_layout() {
+            if !self.waiting(Tick::InputLayout) {
+                self.after(Tick::InputLayout, 0);
+            }
+        } else {
+            self.cancel(Tick::InputLayout);
+        }
         // The second hand: a running timer, or a song that is being looked at.
         let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
@@ -596,6 +606,7 @@ impl App {
                 }
                 self.after(Tick::DeviceBatteries, 2000);
             }
+            Tick::InputLayout => self.read_input_layout(),
             Tick::Pill => {
                 let now = Instant::now();
                 if self.st.toast.as_ref().is_some_and(|t| t.until <= now) {
@@ -1005,6 +1016,9 @@ impl App {
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
                 self.tray_foreground(false);
+                if self.shows_input_layout() {
+                    self.after(Tick::InputLayout, 0);
+                }
                 if self.game {
                     self.after(Tick::Windows, 40);
                 }
@@ -1244,6 +1258,30 @@ impl App {
 
     fn shows_island(&self, matches: impl Fn(Island) -> bool) -> bool {
         self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here && s.bar.iter().any(|(i, _)| matches(*i)))
+    }
+
+    fn shows_input_layout(&self) -> bool {
+        self.st.cfg.general.input_layout
+            && self.visible
+            && self.screens.iter().any(|s| s.side.shows(Island::Status) && s.surface(Slot::Bar(Island::Status)).is_some_and(|p| p.what == What::Island(Island::Status)))
+    }
+
+    fn read_input_layout(&mut self) {
+        if !self.shows_input_layout() {
+            return;
+        }
+        let multiple = os::input_layout::multiple();
+        let language = if multiple { os::input_layout::active().or(self.input_language) } else { None };
+        if self.input_language != language {
+            self.input_language = language;
+            let label = language.and_then(|l| l.label());
+            if self.st.input_layout != label {
+                self.st.input_layout = label;
+                self.dirty |= topic::INPUT_LAYOUT;
+            }
+        }
+        // Windows sends input-language changes to the affected app. Sample while the status is visible.
+        self.after(Tick::InputLayout, if multiple { 125 } else { 2000 });
     }
 
     fn bar_displays(&self, all: &[util::Monitor], bar: &Bar) -> Vec<usize> {

@@ -154,6 +154,24 @@ mod tests {
     }
 
     #[test]
+    fn input_language_changes_keep_the_bar_in_place() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        let hidden = islands(&st, &sh, &mut ctx, None);
+        st.cfg.general.input_layout = true;
+        assert_eq!(islands(&st, &sh, &mut ctx, None), hidden);
+
+        st.input_layout = Some(smooth_platform::input_layout::Label { code: "EN".into(), name: "English".into() });
+        let shown = islands(&st, &sh, &mut ctx, None);
+        assert_ne!(shown, hidden);
+        st.input_layout = Some(smooth_platform::input_layout::Label { code: "SYR".into(), name: "Syriac".into() });
+        assert_eq!(islands(&st, &sh, &mut ctx, None), shown);
+
+        st.cfg.general.input_layout = false;
+        assert_eq!(islands(&st, &sh, &mut ctx, None), hidden);
+    }
+
+    #[test]
     fn tray_only_takes_space_for_visible_pins() {
         let sh = shared();
         let (mut ctx, mut st) = screen(1920.0, 1080.0);
