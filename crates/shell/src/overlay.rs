@@ -183,6 +183,7 @@ pub struct Overlay {
     unseen: bool,
     /// Something is full screen here, and the edge belongs to it.
     kept_off: bool,
+    input_hidden: bool,
     hide_at: Option<Instant>,
 }
 
@@ -244,6 +245,7 @@ impl Overlay {
             alone: false,
             unseen: false,
             kept_off: false,
+            input_hidden: false,
             hide_at: None,
         };
         win::visible(show, true);
@@ -882,8 +884,10 @@ impl Overlay {
         }
     }
     /// For games: not even the thread at the edge stays.
-    pub fn vanish(&self, gone: bool) {
-        win::visible(self.input, !gone);
+    pub fn hide_input(&mut self, gone: bool) {
+        if std::mem::replace(&mut self.input_hidden, gone) != gone {
+            win::visible(self.input, !gone);
+        }
     }
 
     /// Finish what was scheduled. Returns when to look again.

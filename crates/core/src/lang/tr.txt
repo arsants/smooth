@@ -273,6 +273,7 @@ Keep space for the bar = Çubuk için yer ayır
 Maximised windows end above it = Büyütülen pencereler çubuğu örtmez
 Step aside for games = Oyunlarda gizlen
 Hides the bar in full-screen games. Win and Alt+Tab follow your shortcut settings = Tam ekran oyunlarda çubuğu gizler. Win ve Alt+Tab, kısayol ayarlarına uyar
+Step aside only on the game's screen = Çubuğu yalnızca oyunun açık olduğu ekranda gizle
 Glass = Cam
 Theme = Tema
 Like Windows = Windows ile aynı

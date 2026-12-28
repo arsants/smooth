@@ -273,6 +273,7 @@ Keep space for the bar = バーの場所を空けておく
 Maximised windows end above it = 最大化したウィンドウがバーに重ならなくなります
 Step aside for games = ゲーム中は退避する
 Hides the bar in full-screen games. Win and Alt+Tab follow your shortcut settings = 全画面のゲーム中はバーを隠します。Win と Alt+Tab はショートカットの設定に従います
+Step aside only on the game's screen = ゲームを表示している画面だけバーを隠す
 Glass = ガラス
 Theme = テーマ
 Like Windows = Windowsに合わせる

@@ -271,6 +271,7 @@ Keep space for the bar = Vyhradit místo pro lištu
 Maximised windows end above it = Maximalizovaná okna končí nad ní
 Step aside for games = Ustoupit hrám
 Hides the bar in full-screen games. Win and Alt+Tab follow your shortcut settings = Skryje lištu ve hrách na celou obrazovku. Win a Alt+Tab se řídí nastavením zkratek
+Step aside only on the game's screen = Skrýt lištu jen na obrazovce s hrou
 Glass = Sklo
 Theme = Motiv
 Like Windows = Podle Windows

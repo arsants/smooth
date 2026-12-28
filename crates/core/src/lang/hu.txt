@@ -271,6 +271,7 @@ Keep space for the bar = Hely fenntartása a sávnak
 Maximised windows end above it = A maximalizált ablakok felette érnek véget
 Step aside for games = Kitérés a játékok elől
 Hides the bar in full-screen games. Win and Alt+Tab follow your shortcut settings = Elrejti a sávot teljes képernyős játékokban. A Win és az Alt+Tab a gyorsbillentyűk beállításait követi
+Step aside only on the game's screen = A sáv elrejtése csak a játék képernyőjén
 Glass = Üveg
 Theme = Téma
 Like Windows = Mint a Windows
