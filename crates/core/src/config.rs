@@ -16,6 +16,7 @@ macro_rules! choice {
 }
 
 choice!(Edge { Bottom, Top });
+choice!(IslandPlacement { Center, Left, Right });
 choice!(
     /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
     /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
@@ -188,6 +189,11 @@ pub struct Look {
 pub struct Bar {
     pub edge: Edge,
     pub order: Vec<Island>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub placements: BTreeMap<Island, IslandPlacement>,
+    /// Center the Apps island itself when there is room on both sides.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub center_apps: bool,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub hidden: BTreeSet<Island>,
     pub all_screens: bool,
@@ -226,11 +232,44 @@ pub struct DisplayBar {
     pub hidden: BTreeSet<Island>,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub shown: BTreeSet<Island>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub placements: BTreeMap<Island, IslandPlacement>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub center_apps: Option<bool>,
 }
 
 impl Bar {
     pub fn display_hide(&self, key: &str) -> Hide {
         self.displays.get(key).and_then(|d| d.hide).unwrap_or(self.hide)
+    }
+
+    pub fn placement(&self, display: Option<&str>, island: Island) -> Option<IslandPlacement> {
+        if island == Island::Apps {
+            return None;
+        }
+        display.and_then(|key| self.displays.get(key)).and_then(|d| d.placements.get(&island)).or_else(|| self.placements.get(&island)).copied()
+    }
+
+    pub fn set_placement(&mut self, display: Option<&str>, island: Island, place: Option<IslandPlacement>) {
+        if island == Island::Apps {
+            return;
+        }
+        let placements = match display {
+            Some(key) => &mut self.displays.entry(key.into()).or_default().placements,
+            None => &mut self.placements,
+        };
+        match place {
+            Some(place) => {
+                placements.insert(island, place);
+            }
+            None => {
+                placements.remove(&island);
+            }
+        }
+    }
+
+    pub fn apps_centered(&self, display: Option<&str>) -> bool {
+        display.and_then(|key| self.displays.get(key)).and_then(|d| d.center_apps).unwrap_or(self.center_apps)
     }
 
     pub fn set_all_screens(&mut self, all: bool) {
@@ -441,6 +480,8 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            placements: BTreeMap::new(),
+            center_apps: false,
             hidden: BTreeSet::new(),
             all_screens: true,
             displays: BTreeMap::new(),
@@ -557,9 +598,11 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
+        self.bar.placements.remove(&Island::Apps);
         self.bar.displays.retain(|_, display| {
             display.shown.retain(|island| !display.hidden.contains(island));
-            display.visible.is_some() || display.hide.is_some() || !display.hidden.is_empty() || !display.shown.is_empty()
+            display.placements.remove(&Island::Apps);
+            *display != DisplayBar::default()
         });
         for &island in Island::ALL {
             if !self.bar.order.contains(&island) && self.bar.displays.values().any(|d| d.shown.contains(&island)) {
@@ -624,6 +667,36 @@ mod tests {
         assert!(!c.bar.order.contains(&Island::ShowDesktop));
         c.bar.order.push(Island::ShowDesktop);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+
+    #[test]
+    fn island_positions_and_apps_centering_follow_display_overrides() {
+        use Island::*;
+        use IslandPlacement::*;
+        let mut c = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\", \"show-desktop\"]");
+        assert_eq!(c.bar.placement(None, ShowDesktop), None);
+        assert!(!c.bar.apps_centered(None));
+        c.bar.set_placement(None, Status, Some(Right));
+        c.bar.set_placement(Some("external"), Status, Some(Center));
+        c.bar.set_placement(Some("external"), Pill, Some(Left));
+        c.bar.set_placement(Some("external"), Apps, Some(Left));
+        c.bar.center_apps = true;
+        c.bar.displays.get_mut("external").unwrap().center_apps = Some(false);
+        let mut saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert_eq!(saved, c);
+        assert_eq!(saved.bar.placement(Some("laptop"), Status), Some(Right));
+        assert_eq!(saved.bar.placement(Some("external"), Status), Some(Center));
+        assert_eq!(saved.bar.placement(Some("external"), Apps), None);
+        assert!(saved.bar.apps_centered(Some("laptop")));
+        assert!(!saved.bar.apps_centered(Some("external")));
+
+        saved.bar.set_placement(Some("external"), Status, None);
+        saved.bar.set_placement(Some("external"), Pill, None);
+        saved.bar.displays.get_mut("external").unwrap().center_apps = None;
+        saved.repair();
+        assert!(saved.bar.displays.is_empty());
+        assert_eq!(saved.bar.placement(Some("external"), Status), Some(Right));
+        assert!(saved.bar.apps_centered(Some("external")));
     }
 
     #[test]

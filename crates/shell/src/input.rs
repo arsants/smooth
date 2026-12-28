@@ -11,7 +11,7 @@ use crate::win::{self, Button, Ev};
 use smooth_core::config::{Bar, Island};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
-use smooth_core::layout::{drop_index, move_item};
+use smooth_core::layout::{drop_index, move_item, reorder_group};
 use smooth_core::{rect, Rect};
 use smooth_platform::{audio, clipboard, keys, taskbar, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
@@ -594,14 +594,22 @@ impl App {
         }
     }
     fn drag_island(&mut self, n: usize, i: Island, x: f32) {
-        self.shown.held = Some((i, x));
+        let screen = &self.screens[n];
+        let monitor = screen.m.id;
+        self.shown.held = Some((monitor, i, x));
         self.dirty |= topic::VIEW;
-        // The first island to the right of the pointer comes after it.
-        let next = self.screens[n].bar.iter().filter(|b| b.0 != i && b.1.rect.cx() > x).min_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x)).map(|b| b.0);
         let mut order = self.st.cfg.bar.order.clone();
-        order.retain(|o| *o != i);
-        let at = next.and_then(|k| order.iter().position(|o| *o == k)).unwrap_or(order.len());
-        order.insert(at, i);
+        if self.st.grouped_bar(monitor) {
+            let group = self.st.island_group(monitor, i);
+            let peers: Vec<_> = screen.bar.iter().filter(|b| self.st.island_group(monitor, b.0) == group).map(|b| (b.0, b.1.rect.cx())).collect();
+            reorder_group(&mut order, &peers, i, x);
+        } else {
+            // The first island to the right of the pointer comes after it.
+            let next = screen.bar.iter().filter(|b| b.0 != i && b.1.rect.cx() > x).min_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x)).map(|b| b.0);
+            order.retain(|o| *o != i);
+            let at = next.and_then(|k| order.iter().position(|o| *o == k)).unwrap_or(order.len());
+            order.insert(at, i);
+        }
         if order != self.st.cfg.bar.order {
             self.set(|c| c.bar.order = order);
         }

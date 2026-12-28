@@ -2,7 +2,7 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Config, Island};
+use smooth_core::config::{Agents, AppsOn, Config, Island, IslandPlacement};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -588,7 +588,25 @@ impl State {
     }
 
     pub fn island_visible(&self, monitor: isize, island: Island) -> bool {
-        self.displays.iter().find(|m| m.id == monitor).map_or_else(|| self.cfg.bar.island_enabled(island), |m| self.cfg.bar.island_visible(&m.key, island))
+        self.display_key(monitor).map_or_else(|| self.cfg.bar.island_enabled(island), |key| self.cfg.bar.island_visible(key, island))
+    }
+
+    pub fn display_key(&self, monitor: isize) -> Option<&str> {
+        self.displays.iter().find(|m| m.id == monitor).map(|m| m.key.as_str())
+    }
+
+    pub fn grouped_bar(&self, monitor: isize) -> bool {
+        let display = self.display_key(monitor);
+        let b = &self.cfg.bar;
+        self.bar_islands(monitor).any(|i| (i == Island::Apps && b.apps_centered(display)) || b.placement(display, i).is_some_and(|p| p != IslandPlacement::Center || i == Island::ShowDesktop))
+    }
+
+    /// The default in the grouped bar keeps Show Desktop at the right edge.
+    pub fn island_group(&self, monitor: isize, island: Island) -> IslandPlacement {
+        self.cfg.bar.placement(self.display_key(monitor), island).unwrap_or(match island {
+            Island::ShowDesktop => IslandPlacement::Right,
+            _ => IslandPlacement::Center,
+        })
     }
 
     pub fn bar_islands(&self, monitor: isize) -> impl Iterator<Item = Island> + '_ {

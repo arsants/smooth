@@ -1265,9 +1265,7 @@ impl App {
     }
 
     fn shows_input_layout(&self) -> bool {
-        self.st.cfg.general.input_layout
-            && self.visible
-            && self.screens.iter().any(|s| s.side.shows(Island::Status) && s.surface(Slot::Bar(Island::Status)).is_some_and(|p| p.what == What::Island(Island::Status)))
+        self.st.cfg.general.input_layout && self.live_bars().any(|s| s.side.shows(Island::Status) && s.surface(Slot::Bar(Island::Status)).is_some_and(|p| p.what == What::Island(Island::Status)))
     }
 
     fn read_input_layout(&mut self) {
