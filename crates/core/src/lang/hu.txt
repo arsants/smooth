@@ -306,6 +306,7 @@ Floating panels = Lebegő panelek
 Open panels without moving the icons on the bar = Panelek megnyitása a sáv ikonjainak elmozdítása nélkül
 Hide by itself = Automatikus elrejtés
 Touch the screen edge to bring it back = Érintsd meg a képernyő szélét a visszahozáshoz
+Use the bar setting = A sáv beállítása szerint
 Never = Soha
 When in the way = Ha útban van
 Always = Mindig
