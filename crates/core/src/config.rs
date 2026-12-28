@@ -370,6 +370,8 @@ pub struct Alerts {
 #[serde(default)]
 pub struct Games {
     pub step_aside: bool,
+    /// Leave bars on the other displays active during a game.
+    pub per_display: bool,
     pub exes: Vec<String>,
 }
 
@@ -481,7 +483,7 @@ impl Default for Alerts {
 }
 impl Default for Games {
     fn default() -> Self {
-        Self { step_aside: true, exes: vec![] }
+        Self { step_aside: true, per_display: false, exes: vec![] }
     }
 }
 impl Default for Feeds {
@@ -590,6 +592,17 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn game_mode_per_display_is_opt_in_and_round_trips() {
+        let mut c = Config::parse("[games]\nstep_aside = true\nexes = ['example.exe']");
+        assert!(c.games.step_aside);
+        assert!(!c.games.per_display);
+        assert!(!Config::parse("").games.per_display);
+        c.games.per_display = true;
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()).games, c.games);
+    }
+
     #[test]
     fn middle_click_keeps_the_old_default_and_remembers_the_choice() {
         let mut c = Config::parse("[bar]\nmagnify = false");

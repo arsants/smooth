@@ -276,6 +276,7 @@ Keep space for the bar = 為工具列保留空間
 Maximised windows end above it = 最大化的視窗不會蓋住工具列
 Step aside for games = 玩遊戲時自動隱藏
 Hides the bar in full-screen games. Win and Alt+Tab follow your shortcut settings = 全螢幕遊戲時隱藏工具列。Win 鍵和 Alt+Tab 依照你的快速鍵設定
+Step aside only on the game's screen = 僅在遊戲所在的螢幕上隱藏工具列
 Glass = 玻璃效果
 Theme = 主題
 Like Windows = 跟隨 Windows

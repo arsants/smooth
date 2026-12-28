@@ -274,6 +274,7 @@ Keep space for the bar = Platz für die Leiste reservieren
 Maximised windows end above it = Maximierte Fenster enden darüber
 Step aside for games = Für Spiele ausblenden
 Hides the bar in full-screen games. Win and Alt+Tab follow your shortcut settings = Blendet die Leiste in Vollbildspielen aus. Win und Alt+Tab richten sich nach deinen Tastenkürzeln
+Step aside only on the game's screen = Leiste nur auf dem Bildschirm mit dem Spiel ausblenden
 Glass = Glas
 Theme = Design
 Like Windows = Wie Windows

@@ -87,7 +87,7 @@ impl App {
         // What is full screen has the edge to itself: a video has buttons there, and in a game the
         // pointer goes anywhere without being seen.
         let screen = &self.screens[n];
-        if screen.side == Side::Here || self.waiting(Tick::Reveal) || self.covered.contains(&screen.m.id) || !self.st.has_islands(screen.m.id) {
+        if screen.side == Side::Here || self.waiting(Tick::Reveal) || self.edge_covered(screen) || !self.st.has_islands(screen.m.id) {
             return;
         }
         // While the bar is away, a panel in the middle of the screen hears the pointer too.

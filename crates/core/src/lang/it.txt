@@ -273,6 +273,7 @@ Keep space for the bar = Riserva spazio per la barra
 Maximised windows end above it = Le finestre massimizzate si fermano sopra
 Step aside for games = Nascondi durante i giochi
 Hides the bar in full-screen games. Win and Alt+Tab follow your shortcut settings = Nasconde la barra nei giochi a schermo intero. Win e Alt+Tab seguono le tue scorciatoie
+Step aside only on the game's screen = Nascondi la barra solo sullo schermo del gioco
 Glass = Vetro
 Theme = Tema
 Like Windows = Come Windows

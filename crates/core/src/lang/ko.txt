@@ -275,6 +275,7 @@ Keep space for the bar = 바 공간 확보
 Maximised windows end above it = 최대화한 창이 바를 가리지 않습니다.
 Step aside for games = 게임 중 숨기기
 Hides the bar in full-screen games. Win and Alt+Tab follow your shortcut settings = 전체 화면 게임에서 바를 숨깁니다. Win과 Alt+Tab은 단축키 설정을 따릅니다
+Step aside only on the game's screen = 게임이 표시된 화면에서만 바 숨기기
 Glass = 유리 효과
 Theme = 테마
 Like Windows = Windows와 같게
