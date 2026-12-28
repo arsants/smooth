@@ -218,6 +218,8 @@ pub struct Bar {
 #[serde(default)]
 pub struct DisplayBar {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub hide: Option<Hide>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub visible: Option<bool>,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub hidden: BTreeSet<Island>,
@@ -226,6 +228,10 @@ pub struct DisplayBar {
 }
 
 impl Bar {
+    pub fn display_hide(&self, key: &str) -> Hide {
+        self.displays.get(key).and_then(|d| d.hide).unwrap_or(self.hide)
+    }
+
     pub fn set_all_screens(&mut self, all: bool) {
         self.all_screens = all;
         for display in self.displays.values_mut() {
@@ -549,7 +555,7 @@ impl Config {
         }
         self.bar.displays.retain(|_, display| {
             display.shown.retain(|island| !display.hidden.contains(island));
-            display.visible.is_some() || !display.hidden.is_empty() || !display.shown.is_empty()
+            display.visible.is_some() || display.hide.is_some() || !display.hidden.is_empty() || !display.shown.is_empty()
         });
         for &island in Island::ALL {
             if !self.bar.order.contains(&island) && self.bar.displays.values().any(|d| d.shown.contains(&island)) {
@@ -618,6 +624,20 @@ mod tests {
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
         c.bar.set_all_screens(true);
         assert_eq!(c.bar.visible_displays(displays), [0, 1]);
+    }
+
+    #[test]
+    fn display_hide_inherits_the_default_unless_explicitly_set() {
+        let mut c = Config::parse("[bar]\nhide = \"covered\"\n[bar.displays.external]\nhide = \"covered\"");
+        assert_eq!(c.bar.display_hide("laptop"), Hide::Covered);
+        c.bar.hide = Hide::Always;
+        assert_eq!(c.bar.display_hide("laptop"), Hide::Always);
+        assert_eq!(c.bar.display_hide("external"), Hide::Covered);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        c.bar.displays.get_mut("external").unwrap().hide = None;
+        c.repair();
+        assert_eq!(c.bar.display_hide("external"), Hide::Always);
+        assert!(c.bar.displays.is_empty());
     }
 
     #[test]
