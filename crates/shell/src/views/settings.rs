@@ -201,6 +201,15 @@ pub fn display_name(display: &smooth_platform::util::Monitor) -> &str {
     display.name.trim_start_matches(r"\\.\")
 }
 
+pub fn hide_name(mode: Option<Hide>) -> &'static str {
+    match mode {
+        None => tr("Use the bar setting"),
+        Some(Hide::Never) => tr("Never"),
+        Some(Hide::Covered) => tr("When in the way"),
+        Some(Hide::Always) => tr("Always"),
+    }
+}
+
 fn display_rows(l: &mut List) {
     let st = l.ui.st;
     let Some(display) = st.display() else { return };
@@ -218,6 +227,11 @@ fn display_rows(l: &mut List) {
         let (key, primary) = (display.key.clone(), display.primary);
         l.switch(tr("Show the bar"), "", on, Act::Set(Rc::new(move |c| c.bar.set_display_visible(&key, primary, !on))));
     }
+
+    let mode = bar.displays.get(&display.key).and_then(|d| d.hide);
+    let modes = [None, Some(Hide::Never), Some(Hide::Covered), Some(Hide::Always)];
+    let widest = modes.into_iter().map(|m| l.ui.p.measure(hide_name(m), 13.0, 600)).fold(0.0, f32::max);
+    l.select(tr("Hide by itself"), "", hide_name(mode), widest, Menu::DisplayHide(display.key.clone()));
 
     l.section(tr("Islands"));
     for &i in Island::ALL {
@@ -287,8 +301,12 @@ fn rows(l: &mut List, p: Page) {
                 tr("Touch the screen edge to bring it back"),
                 picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always),
             );
+            let visible = cfg.bar.visible_displays(st.displays.iter().map(|m| (m.key.as_str(), m.primary)));
+            if visible.iter().any(|&i| cfg.bar.display_hide(&st.displays[i].key) == Hide::Never) || visible.is_empty() && cfg.bar.hide == Hide::Never {
+                l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true);
+            }
             match cfg.bar.hide {
-                Hide::Never => l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true),
+                Hide::Never => {}
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }

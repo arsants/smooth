@@ -1376,10 +1376,10 @@ impl App {
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
-        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
+        wins::FOLLOW.store(self.screens.iter().any(|s| c.bar.display_hide(&s.m.key) == Hide::Covered), Relaxed);
+        let on = c.bar.reserve_space && c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
-            s.reserve(&self.st, on);
+            s.reserve(&self.st, on && c.bar.display_hide(&s.m.key) == Hide::Never);
         }
     }
 
@@ -1482,7 +1482,7 @@ impl App {
         self.reached.clear();
         for s in &self.screens {
             let reaches = |w: &wins::Win| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
-            if self.st.cfg.bar.hide == Hide::Covered && self.st.wins.iter().any(reaches) {
+            if self.st.cfg.bar.display_hide(&s.m.key) == Hide::Covered && self.st.wins.iter().any(reaches) {
                 self.reached.push(s.m.id);
             }
             // What is in front on that screen decides, not only what has the keyboard.
@@ -1536,7 +1536,7 @@ impl App {
             self.screens[n].keep_off(&self.st, full);
             let s = &self.screens[n];
             let empty = !self.st.has_islands(id);
-            let away = full || self.st.cfg.bar.hide == Hide::Always || self.reached.contains(&id);
+            let away = full || self.st.cfg.bar.display_hide(&s.m.key) == Hide::Always || self.reached.contains(&id);
             // It does not leave from under the pointer, except for something that is full screen.
             if !empty && away && !full && s.side == Side::Here && self.revealed.is_none() && self.near(s) {
                 self.revealed = Some(id);
@@ -2173,8 +2173,14 @@ impl App {
             let g = &c.general;
             (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide)
         };
-        if g(&was) != g(&now) {
+        let hide_changed = self.screens.iter().any(|s| was.bar.display_hide(&s.m.key) != now.bar.display_hide(&s.m.key));
+        let takeover = g(&was) != g(&now);
+        if takeover {
             self.take_over();
+        } else if hide_changed {
+            self.reserve();
+        }
+        if takeover || hide_changed {
             self.look_around();
         }
         if !now.alerts.shots || !now.feeds.clipboard {
