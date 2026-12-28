@@ -1,4 +1,4 @@
-//! Where the islands go: side by side, the whole row in the middle of the screen.
+//! Horizontal layout for islands of the bar.
 
 use crate::{rect, Rect};
 
@@ -25,6 +25,36 @@ pub fn row<K: Copy>(items: &[Item<K>], width: f32, gap: f32) -> Vec<Placed<K>> {
         x += i.w + gap;
     }
     out
+}
+
+/// Place three ordered groups between the margins. The middle group centers on `anchor` when
+/// possible, otherwise centers as a whole and moves just enough to clear the edge groups.
+pub fn grouped_row<K: Copy + PartialEq>(groups: [&[Item<K>]; 3], anchor: Option<K>, width: f32, gap: f32, margin: f32) -> Option<Vec<Placed<K>>> {
+    let [left, center, right] = groups;
+    let span = |items: &[Item<K>]| items.iter().map(|i| i.w).sum::<f32>() + gap * items.len().saturating_sub(1) as f32;
+    let center_span = span(center);
+    let right_x = width - margin - span(right);
+    let lo = margin + span(left) + if !left.is_empty() && (!center.is_empty() || !right.is_empty()) { gap } else { 0.0 };
+    let hi = right_x - center_span - if !center.is_empty() && !right.is_empty() { gap } else { 0.0 };
+    if lo > hi {
+        return None;
+    }
+
+    let centered = (width - center_span) / 2.0;
+    let mut at = 0.0;
+    let anchored = center.iter().find_map(|i| {
+        let x = width / 2.0 - at - i.w / 2.0;
+        at += i.w + gap;
+        (Some(i.kind) == anchor && (lo..=hi).contains(&x)).then_some(x)
+    });
+    let mut out = Vec::with_capacity(left.len() + center.len() + right.len());
+    for (items, mut x) in [(left, margin), (center, anchored.unwrap_or_else(|| centered.clamp(lo, hi))), (right, right_x)] {
+        for item in items {
+            out.push(Placed { kind: item.kind, x, w: item.w });
+            x += item.w + gap;
+        }
+    }
+    Some(out)
 }
 
 /// One island of a row takes a different width and the others make room for it. `hold` says which
@@ -83,6 +113,19 @@ pub fn move_item<T>(v: &mut Vec<T>, from: usize, to: usize) {
     }
 }
 
+/// Reorder a visible group, preserving the slots of hidden islands and islands in other groups.
+pub fn reorder_group<K: Copy + PartialEq>(order: &mut [K], group: &[(K, f32)], who: K, x: f32) {
+    let Some(from) = group.iter().position(|p| p.0 == who) else { return };
+    let to = drop_index(&group.iter().map(|p| p.1).collect::<Vec<_>>(), from, x);
+    if from != to {
+        let mut keys: Vec<_> = group.iter().map(|p| p.0).collect();
+        move_item(&mut keys, from, to);
+        for (slot, key) in order.iter_mut().filter(|o| group.iter().any(|p| p.0 == **o)).zip(keys) {
+            *slot = key;
+        }
+    }
+}
+
 /// Where a window of that size goes when it is dropped at a point: around it, but never over the
 /// edges of `work`, and no larger than that.
 pub fn land(size: (f32, f32), at: (f32, f32), work: Rect) -> Rect {
@@ -138,6 +181,50 @@ mod tests {
             assert!((p[0].x - (1920.0 - last.x - last.w)).abs() <= 1.0, "{p:?}");
         }
     }
+    #[test]
+    fn groups_keep_their_edges_and_relax_the_center_as_space_runs_out() {
+        let left = [it('l', 160.0)];
+        let center = [it('p', 160.0), it('a', 100.0)];
+        let right = [it('r', 72.0), it('d', 40.0)];
+        let groups = [&left[..], &center, &right];
+        let wide = grouped_row(groups, Some('a'), 1000.0, 8.0, 8.0).unwrap();
+        assert_eq!(wide[0].x, 8.0);
+        assert_eq!(wide[2].x + wide[2].w / 2.0, 500.0);
+        assert_eq!(wide[4].x + wide[4].w, 992.0);
+
+        let narrower = grouped_row(groups, Some('a'), 700.0, 8.0, 8.0).unwrap();
+        assert_eq!(narrower[1].x, (700.0 - 268.0) / 2.0, "fall back to centering the whole group");
+        let narrow = grouped_row(groups, Some('a'), 580.0, 8.0, 8.0).unwrap();
+        assert_eq!(narrow[1].x, 176.0, "slide the center group just enough to clear the left edge");
+        for placed in [&wide, &narrower, &narrow] {
+            assert!(placed.windows(2).all(|p| p[0].x + p[0].w + 8.0 <= p[1].x));
+        }
+        assert!(grouped_row(groups, Some('a'), 579.0, 8.0, 8.0).is_none());
+    }
+
+    #[test]
+    fn an_empty_center_needs_no_gap_of_its_own() {
+        let left = [it('l', 40.0)];
+        let right = [it('r', 40.0)];
+        let placed = grouped_row([&left, &[], &right], None, 104.0, 8.0, 8.0).unwrap();
+        assert!(even(&placed));
+        assert_eq!(placed[0].x, 8.0);
+        assert_eq!(placed[1].x + placed[1].w, 96.0);
+    }
+
+    #[test]
+    fn dragging_stays_within_visible_group_slots() {
+        let mut order = ['l', 'a', 'h', 'p', 'r', 'w'];
+        let group = [('a', 100.0), ('p', 160.0), ('w', 220.0)];
+        reorder_group(&mut order, &group, 'p', 215.0);
+        assert_eq!(order, ['l', 'a', 'h', 'p', 'r', 'w']);
+        reorder_group(&mut order, &group, 'p', 1000.0);
+        assert_eq!(order, ['l', 'a', 'h', 'w', 'r', 'p']);
+        let group = [('a', 100.0), ('w', 160.0), ('p', 220.0)];
+        reorder_group(&mut order, &group, 'p', 0.0);
+        assert_eq!(order, ['l', 'p', 'h', 'a', 'r', 'w']);
+    }
+
     #[test]
     fn neighbours_step_back_from_the_one_that_grows() {
         let r = row(&[it('s', 200.0), it('p', 200.0), it('a', 300.0)], 1200.0, 8.0);

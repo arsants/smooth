@@ -2,8 +2,10 @@
 use super::bar::*;
 use crate::state::*;
 use crate::ui::*;
+use smooth_compose::{Align, TextStyle};
 use smooth_core::config::{Count, Island, Seat};
 use smooth_core::date::{Date, DAY};
+use smooth_core::device_battery::Reading;
 use smooth_core::i18n::{capital, plural, span, tr, weekday, weekday_short};
 use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
@@ -30,6 +32,10 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
+            Island::DeviceBatteries => {
+                let rows = st.device_batteries.as_deref().unwrap_or_default().iter().map(device_row).sum::<f32>();
+                (416.0, (PAD * 2.0 + 30.0 + rows.max(100.0)).min(max))
+            }
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
             Island::Github => (400.0, 260.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
@@ -131,6 +137,14 @@ pub fn draw(ui: &mut Ui, w: &What) {
             ui.button(a.cut_top(34.0), None, tr("Free up space"), Kind::Normal, Act::Url("ms-settings:storagesense".into()));
         }
         Island::Ai => limits(ui, a),
+        Island::DeviceBatteries => {
+            title(ui, &mut a, tr("Device batteries"), "");
+            match st.device_batteries.as_deref() {
+                None => ui.empty(a, g::BATTERY[0], tr("Battery data unavailable"), tr("Start WirelessBattery with Smooth support.")),
+                Some([]) => ui.empty(a, g::BATTERY[0], tr("No devices reporting a battery"), ""),
+                Some(devices) => ui.out.body = Some((a, devices.iter().map(device_row).sum())),
+            }
+        }
         Island::Github => github(ui, a),
         Island::ScreenTime => screen(ui, a),
         Island::Wallpaper => {
@@ -515,9 +529,47 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>)
     }
 }
 
+fn device_row(d: &Reading) -> f32 {
+    if d.details.is_empty() {
+        64.0
+    } else {
+        90.0
+    }
+}
+
 pub fn body(ui: &mut Ui, w: &What) {
     let st = ui.st;
     let mut a = ui.p.area();
+    if *w == What::Widget(Island::DeviceBatteries) {
+        let c = ui.c;
+        for d in st.device_batteries.as_deref().unwrap_or_default() {
+            let r = a.cut_top(device_row(d)).inset(0.0, 3.0);
+            ui.card(r);
+            let mut row = r.inset(12.0, 7.0);
+            let col = device_battery_color(&c, d);
+            let icon = row.cut_left(26.0);
+            ui.p.icon(device_battery_icon(d), icon, 19.0, col);
+            row.cut_left(8.0);
+            let mut head = row.cut_top(21.0);
+            let label = device_battery_label(d);
+            let value = head.cut_right(ui.p.measure(&label, 14.0, 600) + 10.0);
+            ui.right(&label, value, 14.0, 600, col);
+            ui.text(&d.name, head, 14.0, 600, c.text);
+            let status = if d.charging {
+                tr("Charging")
+            } else if d.asleep {
+                tr("Asleep")
+            } else {
+                ""
+            };
+            let sub = [d.via.as_str(), status].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+            ui.text(&sub, row.cut_top(17.0), 12.0, 400, c.dim);
+            if !d.details.is_empty() {
+                ui.p.text(&d.details, row, TextStyle { size: 12.0, weight: 400, align: Align::Left, color: c.dim, wrap: true });
+            }
+        }
+        return;
+    }
     if *w == What::Widget(Island::Ai) {
         let all: Vec<_> = plans(st).cloned().collect();
         for p in &all {

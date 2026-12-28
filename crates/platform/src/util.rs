@@ -189,6 +189,9 @@ pub fn system_look() -> SystemLook {
 pub struct Monitor {
     pub id: isize,
     pub name: String,
+    /// The monitor's device interface, or its GDI device name if no single interface is available.
+    pub key: String,
+    pub model: String,
     pub x: i32,
     pub y: i32,
     pub w: i32,
@@ -196,6 +199,27 @@ pub struct Monitor {
     pub scale: f32,
     pub primary: bool,
 }
+
+fn display_details(name: &[u16]) -> (String, String) {
+    let mut device = DISPLAY_DEVICEW { cb: size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };
+    let mut active = None;
+    for index in 0.. {
+        if !unsafe { EnumDisplayDevicesW(PCWSTR(name.as_ptr()), index, &mut device, EDD_GET_DEVICE_INTERFACE_NAME) }.as_bool() {
+            break;
+        }
+        if device.StateFlags.0 & DISPLAY_DEVICE_ACTIVE.0 == 0 {
+            continue;
+        }
+        if active.is_some() {
+            // Mirrored outputs share one desktop surface.
+            return (text(name), String::new());
+        }
+        let key = text(&device.DeviceID);
+        active = Some((if key.is_empty() { text(name) } else { key.to_ascii_lowercase() }, text(&device.DeviceString)));
+    }
+    active.unwrap_or_else(|| (text(name), String::new()))
+}
+
 pub fn monitors() -> Vec<Monitor> {
     unsafe extern "system" fn add(m: HMONITOR, _: HDC, _: *mut RECT, l: LPARAM) -> BOOL {
         unsafe {
@@ -206,9 +230,12 @@ pub fn monitors() -> Vec<Monitor> {
                 let (mut dx, mut dy) = (96, 96);
                 let _ = GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
                 let r = i.monitorInfo.rcMonitor;
+                let (key, model) = display_details(&i.szDevice);
                 out.push(Monitor {
                     id: m.0 as isize,
                     name: text(&i.szDevice),
+                    key,
+                    model,
                     x: r.left,
                     y: r.top,
                     w: r.right - r.left,

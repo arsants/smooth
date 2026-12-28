@@ -113,6 +113,28 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend(smooth_core::i18n::locales().iter().map(|l| line(l.code, l.name())));
             v
         }
+        Menu::Displays => st
+            .displays
+            .iter()
+            .map(|m| {
+                let selected = st.display().is_some_and(|display| display.id == m.id);
+                let name = super::settings::display_name(m);
+                let label = if m.model.is_empty() { name.to_owned() } else { format!("{name} · {}", m.model) };
+                i(if selected { g::CHECK } else { NONE }, &label, Act::SelectDisplay(m.key.clone()))
+            })
+            .collect(),
+        Menu::DisplayHide(key) => {
+            use smooth_core::config::Hide;
+            let now = st.cfg.bar.displays.get(key).and_then(|d| d.hide);
+            [None, Some(Hide::Never), Some(Hide::Covered), Some(Hide::Always)]
+                .into_iter()
+                .map(|mode| {
+                    let key = key.clone();
+                    let act = Act::Set(std::rc::Rc::new(move |c| c.bar.displays.entry(key.clone()).or_default().hide = mode));
+                    i(if now == mode { g::CHECK } else { NONE }, super::settings::hide_name(mode), act)
+                })
+                .collect()
+        }
         Menu::Power => vec![
             i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
             i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep)),

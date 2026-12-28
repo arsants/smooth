@@ -2,7 +2,7 @@
 use crate::color::Color;
 use crate::feeds::Town;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 macro_rules! choice {
@@ -16,6 +16,7 @@ macro_rules! choice {
 }
 
 choice!(Edge { Bottom, Top });
+choice!(IslandPlacement { Center, Left, Right });
 choice!(
     /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
     /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
@@ -103,6 +104,7 @@ pub enum Island {
     Github,
     ScreenTime,
     Wallpaper,
+    DeviceBatteries,
     Tray,
     ShowDesktop,
 }
@@ -120,10 +122,11 @@ impl Island {
         Island::Github,
         Island::ScreenTime,
         Island::Wallpaper,
+        Island::DeviceBatteries,
         Island::Tray,
         Island::ShowDesktop,
     ];
-    /// The pill and the apps are the bar itself; the rest can be switched off.
+    /// Keep these islands ahead of widgets when the bar runs out of room.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
     }
@@ -158,6 +161,7 @@ pub struct General {
     /// Win+V opens our list of copied things.
     pub clips_key: bool,
     pub clock: Clock,
+    pub input_layout: bool,
     pub week_starts_monday: bool,
     pub welcomed: bool,
     /// Ask GitHub for new versions.
@@ -185,8 +189,17 @@ pub struct Look {
 pub struct Bar {
     pub edge: Edge,
     pub order: Vec<Island>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub placements: BTreeMap<Island, IslandPlacement>,
+    /// Center the Apps island itself when there is room on both sides.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub center_apps: bool,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub hidden: BTreeSet<Island>,
     pub all_screens: bool,
-    /// Only with a bar on every screen.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub displays: BTreeMap<String, DisplayBar>,
+    /// Only with more than one bar.
     pub apps_on: AppsOn,
     /// Open panels beside the bar without moving its islands.
     pub floating_panels: bool,
@@ -208,7 +221,130 @@ pub struct Bar {
     pub tray_pins: Vec<String>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DisplayBar {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hide: Option<Hide>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub visible: Option<bool>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub hidden: BTreeSet<Island>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub shown: BTreeSet<Island>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub placements: BTreeMap<Island, IslandPlacement>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub center_apps: Option<bool>,
+}
+
 impl Bar {
+    pub fn display_hide(&self, key: &str) -> Hide {
+        self.displays.get(key).and_then(|d| d.hide).unwrap_or(self.hide)
+    }
+
+    pub fn placement(&self, display: Option<&str>, island: Island) -> Option<IslandPlacement> {
+        if island == Island::Apps {
+            return None;
+        }
+        display.and_then(|key| self.displays.get(key)).and_then(|d| d.placements.get(&island)).or_else(|| self.placements.get(&island)).copied()
+    }
+
+    pub fn set_placement(&mut self, display: Option<&str>, island: Island, place: Option<IslandPlacement>) {
+        if island == Island::Apps {
+            return;
+        }
+        let placements = match display {
+            Some(key) => &mut self.displays.entry(key.into()).or_default().placements,
+            None => &mut self.placements,
+        };
+        match place {
+            Some(place) => {
+                placements.insert(island, place);
+            }
+            None => {
+                placements.remove(&island);
+            }
+        }
+    }
+
+    pub fn apps_centered(&self, display: Option<&str>) -> bool {
+        display.and_then(|key| self.displays.get(key)).and_then(|d| d.center_apps).unwrap_or(self.center_apps)
+    }
+
+    pub fn set_all_screens(&mut self, all: bool) {
+        self.all_screens = all;
+        for display in self.displays.values_mut() {
+            display.visible = None;
+        }
+    }
+
+    pub fn set_display_visible(&mut self, key: &str, primary: bool, visible: bool) {
+        self.displays.entry(key.into()).or_default().visible = (visible != (self.all_screens || primary)).then_some(visible);
+    }
+
+    /// Keep at least one bar available, including when a display has been disconnected.
+    pub fn visible_displays<'a>(&self, displays: impl IntoIterator<Item = (&'a str, bool)>) -> Vec<usize> {
+        let mut visible = Vec::new();
+        let mut fallback = None;
+        for (index, (key, primary)) in displays.into_iter().enumerate() {
+            if fallback.is_none() || primary {
+                fallback = Some(index);
+            }
+            if self.displays.get(key).and_then(|d| d.visible).unwrap_or(self.all_screens || primary) {
+                visible.push(index);
+            }
+        }
+        if visible.is_empty() {
+            visible.extend(fallback);
+        }
+        visible
+    }
+
+    pub fn island_enabled(&self, island: Island) -> bool {
+        self.order.contains(&island) && !self.hidden.contains(&island)
+    }
+
+    pub fn set_island_enabled(&mut self, island: Island, enabled: bool) {
+        if enabled {
+            self.hidden.remove(&island);
+            if !self.order.contains(&island) {
+                self.order.push(island);
+            }
+        } else {
+            self.hidden.insert(island);
+        }
+        for display in self.displays.values_mut() {
+            display.hidden.remove(&island);
+            display.shown.remove(&island);
+        }
+    }
+
+    pub fn island_visible(&self, key: &str, island: Island) -> bool {
+        let Some(display) = self.displays.get(key) else { return self.island_enabled(island) };
+        !display.hidden.contains(&island) && (display.shown.contains(&island) || self.island_enabled(island))
+    }
+
+    pub fn set_island_visible(&mut self, key: &str, island: Island, visible: bool) {
+        if visible && !self.order.contains(&island) {
+            self.order.push(island);
+            self.hidden.insert(island);
+        }
+        let enabled = self.island_enabled(island);
+        let display = self.displays.entry(key.into()).or_default();
+        display.shown.remove(&island);
+        display.hidden.remove(&island);
+        match (enabled, visible) {
+            (false, true) => {
+                display.shown.insert(island);
+            }
+            (true, false) => {
+                display.hidden.insert(island);
+            }
+            _ => {}
+        }
+    }
+
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
@@ -273,6 +409,8 @@ pub struct Alerts {
 #[serde(default)]
 pub struct Games {
     pub step_aside: bool,
+    /// Leave bars on the other displays active during a game.
+    pub per_display: bool,
     pub exes: Vec<String>,
 }
 
@@ -314,6 +452,7 @@ impl Default for General {
             media_keys: true,
             clips_key: true,
             clock: Clock::Auto,
+            input_layout: false,
             week_starts_monday: true,
             welcomed: false,
             updates: true,
@@ -341,7 +480,11 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            placements: BTreeMap::new(),
+            center_apps: false,
+            hidden: BTreeSet::new(),
             all_screens: true,
+            displays: BTreeMap::new(),
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
             hide: Hide::Never,
@@ -381,7 +524,7 @@ impl Default for Alerts {
 }
 impl Default for Games {
     fn default() -> Self {
-        Self { step_aside: true, exes: vec![] }
+        Self { step_aside: true, per_display: false, exes: vec![] }
     }
 }
 impl Default for Feeds {
@@ -455,6 +598,18 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
+        self.bar.placements.remove(&Island::Apps);
+        self.bar.displays.retain(|_, display| {
+            display.shown.retain(|island| !display.hidden.contains(island));
+            display.placements.remove(&Island::Apps);
+            *display != DisplayBar::default()
+        });
+        for &island in Island::ALL {
+            if !self.bar.order.contains(&island) && self.bar.displays.values().any(|d| d.shown.contains(&island)) {
+                self.bar.order.push(island);
+                self.bar.hidden.insert(island);
+            }
+        }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
@@ -480,6 +635,17 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn game_mode_per_display_is_opt_in_and_round_trips() {
+        let mut c = Config::parse("[games]\nstep_aside = true\nexes = ['example.exe']");
+        assert!(c.games.step_aside);
+        assert!(!c.games.per_display);
+        assert!(!Config::parse("").games.per_display);
+        c.games.per_display = true;
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()).games, c.games);
+    }
+
     #[test]
     fn middle_click_keeps_the_old_default_and_remembers_the_choice() {
         let mut c = Config::parse("[bar]\nmagnify = false");
@@ -501,6 +667,112 @@ mod tests {
         assert!(!c.bar.order.contains(&Island::ShowDesktop));
         c.bar.order.push(Island::ShowDesktop);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+
+    #[test]
+    fn island_positions_and_apps_centering_follow_display_overrides() {
+        use Island::*;
+        use IslandPlacement::*;
+        let mut c = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\", \"show-desktop\"]");
+        assert_eq!(c.bar.placement(None, ShowDesktop), None);
+        assert!(!c.bar.apps_centered(None));
+        c.bar.set_placement(None, Status, Some(Right));
+        c.bar.set_placement(Some("external"), Status, Some(Center));
+        c.bar.set_placement(Some("external"), Pill, Some(Left));
+        c.bar.set_placement(Some("external"), Apps, Some(Left));
+        c.bar.center_apps = true;
+        c.bar.displays.get_mut("external").unwrap().center_apps = Some(false);
+        let mut saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert_eq!(saved, c);
+        assert_eq!(saved.bar.placement(Some("laptop"), Status), Some(Right));
+        assert_eq!(saved.bar.placement(Some("external"), Status), Some(Center));
+        assert_eq!(saved.bar.placement(Some("external"), Apps), None);
+        assert!(saved.bar.apps_centered(Some("laptop")));
+        assert!(!saved.bar.apps_centered(Some("external")));
+
+        saved.bar.set_placement(Some("external"), Status, None);
+        saved.bar.set_placement(Some("external"), Pill, None);
+        saved.bar.displays.get_mut("external").unwrap().center_apps = None;
+        saved.repair();
+        assert!(saved.bar.displays.is_empty());
+        assert_eq!(saved.bar.placement(Some("external"), Status), Some(Right));
+        assert!(saved.bar.apps_centered(Some("external")));
+    }
+
+    #[test]
+    fn display_preferences_follow_the_display_and_keep_a_bar_after_unplugging() {
+        let mut c = Config::parse("[bar]\nall_screens = false");
+        let displays = [("laptop", true), ("external", false)];
+        assert_eq!(c.bar.visible_displays(displays), [0]);
+        c.bar.set_display_visible("external", false, true);
+        c.bar.set_display_visible("laptop", true, false);
+        assert_eq!(c.bar.visible_displays(displays), [1]);
+        assert_eq!(c.bar.visible_displays([("external", false), ("laptop", true)]), [0]);
+        assert_eq!(c.bar.visible_displays([("laptop", true)]), [0]);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        c.bar.set_all_screens(true);
+        assert_eq!(c.bar.visible_displays(displays), [0, 1]);
+    }
+
+    #[test]
+    fn display_hide_inherits_the_default_unless_explicitly_set() {
+        let mut c = Config::parse("[bar]\nhide = \"covered\"\n[bar.displays.external]\nhide = \"covered\"");
+        assert_eq!(c.bar.display_hide("laptop"), Hide::Covered);
+        c.bar.hide = Hide::Always;
+        assert_eq!(c.bar.display_hide("laptop"), Hide::Always);
+        assert_eq!(c.bar.display_hide("external"), Hide::Covered);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        c.bar.displays.get_mut("external").unwrap().hide = None;
+        c.repair();
+        assert_eq!(c.bar.display_hide("external"), Hide::Always);
+        assert!(c.bar.displays.is_empty());
+    }
+
+    #[test]
+    fn hiding_islands_keeps_their_order_and_combines_both_settings() {
+        let mut c = Config::default();
+        let order = c.bar.order.clone();
+        let external = r"\\?\display#test";
+        c.bar.set_island_visible(external, Island::Cpu, false);
+        c.bar.set_island_enabled(Island::Status, false);
+        c.bar.set_island_visible(external, Island::Pill, false);
+        c.bar.set_all_screens(false);
+        let mut c = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert!(c.bar.island_visible("main", Island::Cpu));
+        assert!(!c.bar.island_visible(external, Island::Cpu));
+        assert!(!c.bar.island_visible("main", Island::Status));
+        assert!(!c.bar.island_visible(external, Island::Status));
+        assert!(c.bar.island_visible("main", Island::Pill));
+        assert!(!c.bar.island_visible(external, Island::Pill));
+        c.bar.set_island_enabled(Island::Pill, false);
+        c.bar.set_island_visible(external, Island::Cpu, true);
+        c.bar.set_island_enabled(Island::Status, true);
+        c.repair();
+        assert!(!c.bar.island_visible("main", Island::Pill) && !c.bar.island_visible(external, Island::Pill));
+        assert!(c.bar.island_visible(external, Island::Cpu) && c.bar.island_visible(external, Island::Status));
+        assert_eq!(c.bar.order, order);
+        assert!(c.bar.displays.is_empty());
+    }
+
+    #[test]
+    fn a_block_can_be_enabled_on_just_one_display() {
+        let mut c = Config::default();
+        c.bar.set_island_enabled(Island::Pill, false);
+        c.bar.set_island_visible("external", Island::Pill, true);
+        c.bar.set_island_visible("external", Island::ShowDesktop, true);
+        let mut c = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        for i in [Island::Pill, Island::ShowDesktop] {
+            assert!(!c.bar.island_visible("main", i));
+            assert!(c.bar.island_visible("external", i));
+        }
+        assert_eq!(c.bar.order.last(), Some(&Island::ShowDesktop));
+
+        c.bar.set_island_enabled(Island::Pill, true);
+        assert!(c.bar.island_visible("main", Island::Pill));
+        assert!(c.bar.island_visible("external", Island::Pill));
+        c.bar.set_island_enabled(Island::Pill, false);
+        assert!(!c.bar.island_visible("external", Island::Pill));
+        assert!(c.bar.island_visible("external", Island::ShowDesktop));
     }
 
     #[test]
@@ -528,6 +800,13 @@ mod tests {
             assert_eq!(c.general.language, lang);
         }
         assert_eq!(Config::parse("[general]\nlanguage = \"unknown\"\n").general.language, "auto");
+    }
+    #[test]
+    fn input_layout_indicator_is_opt_in() {
+        assert!(!Config::parse("[general]\nclock = \"h24\"").general.input_layout);
+        let cfg = Config::parse("[general]\ninput_layout = true");
+        assert!(cfg.general.input_layout);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&cfg).unwrap()), cfg);
     }
     #[test]
     fn one_bad_value_costs_one_value() {

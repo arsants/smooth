@@ -2,7 +2,7 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Config, Island};
+use smooth_core::config::{Agents, AppsOn, Config, Island, IslandPlacement};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -68,6 +68,8 @@ pub enum Menu {
     Power,
     /// The languages to choose from.
     Language,
+    Displays,
+    DisplayHide(String),
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
@@ -78,6 +80,7 @@ pub enum Page {
     General,
     Look,
     Bar,
+    Displays,
     Home,
     Search,
     Alerts,
@@ -88,7 +91,7 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 12] = [Page::General, Page::Look, Page::Bar, Page::Displays, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -155,6 +158,7 @@ pub enum Act {
     Open(What),
     Toggle(What),
     Close,
+    SelectDisplay(String),
     App(String),
     Windows(String),
     Launch(String),
@@ -378,6 +382,8 @@ pub struct State {
     pub mixer: bool,
     pub net: os::net::Net,
     pub battery: Option<os::power::Battery>,
+    pub input_layout: Option<os::input_layout::Label>,
+    pub device_batteries: Option<Vec<smooth_core::device_battery::Reading>>,
     pub screens: Vec<os::power::Screen>,
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
@@ -430,6 +436,9 @@ pub struct State {
     pub wifi_ask: Option<String>,
     pub switch: Vec<isize>,
     pub monitor: isize,
+    pub displays: Vec<os::util::Monitor>,
+    pub selected_display: Option<String>,
+    pub bars: usize,
     /// The main one of the screens with a bar.
     pub main: isize,
     pub claude_ready: bool,
@@ -468,6 +477,8 @@ impl State {
             mixer: false,
             net: Default::default(),
             battery: None,
+            input_layout: None,
+            device_batteries: None,
             screens: vec![],
             mode: None,
             plans: vec![],
@@ -511,6 +522,9 @@ impl State {
             wifi_ask: None,
             switch: vec![],
             monitor: 0,
+            displays: vec![],
+            selected_display: None,
+            bars: 0,
             main: 0,
             claude_ready: false,
             autostart: false,
@@ -569,10 +583,48 @@ impl State {
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
     }
+    pub fn display(&self) -> Option<&os::util::Monitor> {
+        self.displays.iter().find(|m| self.selected_display.as_deref() == Some(m.key.as_str())).or_else(|| self.displays.iter().find(|m| m.id == self.monitor)).or_else(|| self.displays.first())
+    }
+
+    pub fn island_visible(&self, monitor: isize, island: Island) -> bool {
+        self.display_key(monitor).map_or_else(|| self.cfg.bar.island_enabled(island), |key| self.cfg.bar.island_visible(key, island))
+    }
+
+    pub fn display_key(&self, monitor: isize) -> Option<&str> {
+        self.displays.iter().find(|m| m.id == monitor).map(|m| m.key.as_str())
+    }
+
+    pub fn grouped_bar(&self, monitor: isize) -> bool {
+        let display = self.display_key(monitor);
+        let b = &self.cfg.bar;
+        self.bar_islands(monitor).any(|i| (i == Island::Apps && b.apps_centered(display)) || b.placement(display, i).is_some_and(|p| p != IslandPlacement::Center || i == Island::ShowDesktop))
+    }
+
+    /// The default in the grouped bar keeps Show Desktop at the right edge.
+    pub fn island_group(&self, monitor: isize, island: Island) -> IslandPlacement {
+        self.cfg.bar.placement(self.display_key(monitor), island).unwrap_or(match island {
+            Island::ShowDesktop => IslandPlacement::Right,
+            _ => IslandPlacement::Center,
+        })
+    }
+
+    pub fn bar_islands(&self, monitor: isize) -> impl Iterator<Item = Island> + '_ {
+        self.cfg.bar.order.iter().copied().filter(move |&i| self.island_visible(monitor, i) && (i != Island::Tray || self.pinned_tray().next().is_some()))
+    }
+
+    pub fn has_islands(&self, monitor: isize) -> bool {
+        self.bar_islands(monitor).next().is_some()
+    }
+
+    pub fn pinned_tray(&self) -> impl Iterator<Item = usize> + '_ {
+        self.cfg.bar.tray_pins.iter().filter_map(|key| self.tray.iter().position(|t| t.available() && t.pin_key == *key))
+    }
+
     /// Whether the bar of a screen leaves out what is on the others.
     fn own_only(&self, monitor: isize) -> bool {
         let b = &self.cfg.bar;
-        b.all_screens && (b.apps_on == AppsOn::Own || b.apps_on == AppsOn::MainAndOwn && monitor != self.main)
+        self.bars > 1 && (b.apps_on == AppsOn::Own || b.apps_on == AppsOn::MainAndOwn && monitor != self.main)
     }
     /// The app buttons of one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {
@@ -668,6 +720,7 @@ mod tests {
     fn a_second_screen_shows_what_is_on_it() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
         st.main = 1;
+        st.bars = 2;
         for (hwnd, id, monitor) in [(10, "a", 1), (11, "a", 2), (12, "b", 1)] {
             st.wins.push(os::wins::Win { hwnd, title: "x".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: false, monitor });
             st.owner.insert(hwnd, id.into());
@@ -684,7 +737,7 @@ mod tests {
         st.cfg.bar.apps_on = AppsOn::Own;
         assert_eq!((shown(&st, 1), shown(&st, 2)), ("pin0 a1 b1".into(), "a1".into()));
         // With a single bar nothing may go missing.
-        st.cfg.bar.all_screens = false;
+        st.bars = 1;
         assert_eq!(shown(&st, 1), "pin0 a2 b1");
     }
     #[test]

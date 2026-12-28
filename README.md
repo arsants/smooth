@@ -90,14 +90,24 @@ Each of these can be handed back to Windows in the settings.
 Turn on *Settings → Bar → Floating panels* to open Start, search, quick settings and other panels above the bar without moving its icons.
 If the bar is at the top, panels open below it. Turn the switch off to let the islands expand again.
 
-To show the bar on the main monitor alone, turn off *Settings → Bar → On every screen*. With a bar on every screen, *Open apps* below it chooses
-whether each shows all open apps or only those with a window on that screen.
+Use *Settings → Display* to choose which blocks appear on a monitor, including blocks switched off in *Bar → Islands*.
+Changing a block in *Bar → Islands* applies that choice to all monitors and clears its per-display settings. If you disconnect the only
+monitor showing the bar, it appears on the main screen so you can still reach the settings. With every block hidden, launch Smooth again
+to open its settings.
+
+*Settings → Bar → On every screen* switches between all screens and the main monitor alone. Changing it resets which monitors
+show the bar and keeps their island preferences. When multiple screens show the bar, *Open apps* chooses whether each bar
+shows all open apps or only those with a window on that screen.
 
 Turn on *Settings → Bar → Islands → Show desktop* for a button in the corner that works like <kbd>Win</kbd>+<kbd>D</kbd>.
 Click it to show the desktop and click again to bring your windows back. Drag it along the bar to move it.
 
+Turn on *Settings → Bar → Islands → Device batteries* or enable it on a specific monitor in *Settings → Display*. Run the
+`feat/smooth-battery-feed` build of WirelessBattery Windows Style in the same Windows account. Smooth reads the charge
+reported by WirelessBattery. Click the island for the full list and details such as the AirPods case and earbuds.
+
 To keep a notification-area icon on the bar, open quick settings and choose *Pin icons* beside *In the background*.
-You can also use *Settings → Bar → Tray icons*. Pinned icons appear together while their apps are running.
+You can also use *Settings → Bar → Pin icons*. Pinned icons appear together while their apps are running.
 Drag the group to move it. When space runs out, select the count to see the rest in quick settings.
 
 ## Your taskbar always comes back
