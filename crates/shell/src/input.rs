@@ -364,6 +364,9 @@ impl App {
             }
             return;
         };
+        if spot.role == Role::Text && button == Button::Left {
+            return;
+        }
         let place = place.unwrap();
         // A tray right-click hands focus over on release, after the click is confirmed.
         if button != Button::Right || !matches!(spot.alt, Act::TrayMenu(_)) {
@@ -1263,6 +1266,9 @@ impl App {
         let Some((slot, place)) = crate::uia::decode(id) else { return };
         let Some(n) = self.index(h) else { return };
         let Some((s, r)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
+        if s.role == Role::Text {
+            return;
+        }
         match (what, &s.act) {
             (Ask::Focus, _) => self.focus_on(n, slot, place),
             (Ask::Value(v), Act::Slide(x)) => {

@@ -367,6 +367,16 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.sized(&smooth_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
                 }
             });
+            if let Some(layout) = st.input_layout.as_ref().filter(|_| st.cfg.general.input_layout) {
+                f.add(40.0, |ui, r| {
+                    ui.center(&layout.code, r, 13.0, 600, c.text);
+                    let spot = ui.spot(r.center(r.w, 32.0), tr("Input language"), 0.0, Act::None);
+                    spot.role = Role::Text;
+                    spot.glow = None;
+                    spot.detail = if layout.name.is_empty() { layout.code.clone() } else { layout.name.clone() };
+                    spot.tip = Some(spot.detail.clone());
+                });
+            }
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
                 f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
