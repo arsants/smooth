@@ -6,7 +6,7 @@ use smooth_core::layout::land;
 use smooth_core::{rect, Rect};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -529,7 +529,7 @@ pub enum Change {
     List,
     /// Another process took the foreground.
     Foreground,
-    /// The window in front moved or changed size; only with `FOLLOW`.
+    /// The window in front moved or changed size while tracking its position.
     Moved,
     /// A taskbar window of Explorer was shown.
     Taskbar,
@@ -537,8 +537,18 @@ pub enum Change {
     Bubble(isize),
 }
 
-/// Report `Change::Moved` as well.
-pub static FOLLOW: AtomicBool = AtomicBool::new(false);
+static FOLLOW: AtomicBool = AtomicBool::new(false);
+static WATCH_THREAD: AtomicU32 = AtomicU32::new(0);
+const REFOLLOW: u32 = WM_APP;
+/// Start or stop reporting `Change::Moved`, even if the foreground window stays the same.
+pub fn follow_moves(on: bool) {
+    if FOLLOW.swap(on, SeqCst) != on {
+        let thread = WATCH_THREAD.load(SeqCst);
+        if thread != 0 {
+            let _ = unsafe { PostThreadMessageW(thread, REFOLLOW, WPARAM(0), LPARAM(0)) };
+        }
+    }
+}
 /// While a window is dragged it moves with every step of the mouse; this often is enough.
 const MOVES: Duration = Duration::from_millis(50);
 
@@ -601,7 +611,7 @@ pub fn watch(post: Post<Change>) {
             if let Some(old) = FOLLOWED.take() {
                 let _ = UnhookWinEvent(old);
             }
-            if FOLLOW.load(Relaxed) {
+            if FOLLOW.load(SeqCst) {
                 let thread = GetWindowThreadProcessId(h, None);
                 if thread != 0 {
                     let e = EVENT_OBJECT_LOCATIONCHANGE;
@@ -621,11 +631,19 @@ pub fn watch(post: Post<Change>) {
         ] {
             SetWinEventHook(a, b, None, Some(hook), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         }
-        follow(GetForegroundWindow());
         let mut m = MSG::default();
+        // Create the queue before publishing its thread id. Read FOLLOW afterwards to pick up any earlier change.
+        let _ = PeekMessageW(&mut m, None, 0, 0, PM_NOREMOVE);
+        WATCH_THREAD.store(GetCurrentThreadId(), SeqCst);
+        follow(GetForegroundWindow());
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
-            DispatchMessageW(&m);
+            if m.message == REFOLLOW && m.hwnd.is_invalid() {
+                follow(GetForegroundWindow());
+            } else {
+                DispatchMessageW(&m);
+            }
         }
+        WATCH_THREAD.store(0, SeqCst);
     });
 }
 
@@ -658,6 +676,20 @@ pub fn describe(exe: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changing_move_tracking_wakes_the_watcher_without_a_foreground_event() {
+        let mut m = MSG::default();
+        // Give this test thread a message queue, as the watcher does.
+        let _ = unsafe { PeekMessageW(&mut m, None, REFOLLOW, REFOLLOW, PM_NOREMOVE) };
+        WATCH_THREAD.store(unsafe { GetCurrentThreadId() }, SeqCst);
+        let moves = [true, true, false].map(|on| {
+            follow_moves(on);
+            unsafe { PeekMessageW(&mut m, None, REFOLLOW, REFOLLOW, PM_REMOVE).as_bool() }
+        });
+        WATCH_THREAD.store(0, SeqCst);
+        assert_eq!(moves, [true, false, true]);
+    }
 
     #[test]
     fn a_window_shows_the_icon_it_was_given() {

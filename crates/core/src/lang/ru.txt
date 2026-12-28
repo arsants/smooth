@@ -305,6 +305,7 @@ Floating panels = Плавающие панели
 Open panels without moving the icons on the bar = Открывать панели без сдвига значков
 Hide by itself = Скрывать автоматически
 Touch the screen edge to bring it back = Коснитесь края экрана, чтобы вернуть
+Use the bar setting = Как в общих настройках
 Never = Никогда
 When in the way = Когда мешает
 Always = Всегда

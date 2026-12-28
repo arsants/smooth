@@ -309,6 +309,7 @@ Floating panels = Painéis flutuantes
 Open panels without moving the icons on the bar = Abre os painéis sem mover os ícones da barra
 Hide by itself = Ocultar sozinha
 Touch the screen edge to bring it back = Toque na borda para trazê-la de volta
+Use the bar setting = Usar a configuração da barra
 Never = Nunca
 When in the way = Quando atrapalha
 Always = Sempre
